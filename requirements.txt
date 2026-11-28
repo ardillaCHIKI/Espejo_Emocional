@@ -1,0 +1,29 @@
+# ============================================================
+# Espejo Emocional Generativo - dependencias del proyecto
+# Instalar con:  pip install -r requirements.txt
+# ============================================================
+
+# --- Cámara (camara.py) ---
+opencv-python
+
+# --- Reconocimiento de emociones (detector_emociones.py) ---
+deepface
+tensorflow
+tf-keras            # necesario para DeepFace con TensorFlow 2.16 o superior
+
+# --- Generación del prompt con IA de texto (generador_prompt.py) ---
+ollama              # librería de Python; el programa Ollama se instala aparte
+
+# --- Generación de imágenes (generador_imagen.py) ---
+torch               # ver README: con tarjeta NVIDIA conviene instalar la versión con CUDA
+diffusers
+transformers
+accelerate
+safetensors
+
+# --- Interfaz (interfaz.py) ---
+streamlit
+
+# --- Utilidades comunes ---
+numpy
+pillow

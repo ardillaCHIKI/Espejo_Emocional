@@ -1,0 +1,34 @@
+# Entorno virtual (cada uno lo crea en su ordenador con requirements.txt)
+.venv/
+venv/
+env/
+
+# Archivos generados por Python
+__pycache__/
+*.py[cod]
+
+# Modelos de IA descargados (pesan varios GB)
+modelos/
+*.safetensors
+*.ckpt
+*.h5
+
+# Imágenes generadas y fotos de la cámara (privacidad: no se suben caras)
+salidas/
+*.jpg
+*.jpeg
+*.png
+
+# Excepción: las imágenes de docs/ (capturas para el README) sí se suben
+!docs/**/*.png
+!docs/**/*.jpg
+
+# Claves y configuración privada
+.env
+.streamlit/secrets.toml
+
+# Archivos del sistema y del editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
