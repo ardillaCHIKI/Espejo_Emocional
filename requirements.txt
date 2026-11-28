@@ -4,7 +4,10 @@
 # ============================================================
 
 # --- Cámara (camara.py) ---
-opencv-python
+# OpenCV lo instala DeepFace en su versión "headless" (sin ventanas).
+# Después de instalar este fichero hay que cambiarla por la versión completa:
+#   pip uninstall -y opencv-contrib-python-headless
+#   pip install opencv-contrib-python
 
 # --- Reconocimiento de emociones (detector_emociones.py) ---
 deepface
