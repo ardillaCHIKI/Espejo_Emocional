@@ -23,3 +23,23 @@ ALTO_CAMARA = 480
 # Número de imágenes que se descartan justo al abrir la cámara.
 # Muchas webcams dan las primeras imágenes oscuras mientras ajustan la luz.
 FOTOGRAMAS_CALENTAMIENTO = 10
+
+
+# ---------------------------------------------------------------------------
+# Reconocimiento de emociones (DeepFace)
+# ---------------------------------------------------------------------------
+
+# Detector que usa DeepFace para localizar la cara en la imagen.
+# "opencv" es el más rápido; "retinaface" es más preciso pero bastante más lento.
+DETECTOR_CARAS = "opencv"
+
+# Seguridad mínima (de 0 a 1) para aceptar que lo detectado es una cara.
+UMBRAL_CONFIANZA_CARA = 0.5
+
+# Porcentaje mínimo de la emoción dominante para considerar el resultado fiable.
+# Por debajo, la cara no muestra una emoción clara.
+UMBRAL_EMOCION_FIABLE = 40
+
+# En la prueba en vivo, se analiza una de cada N imágenes de la cámara.
+# Analizarlas todas haría el vídeo muy lento.
+ANALIZAR_CADA_N_FOTOGRAMAS = 5
