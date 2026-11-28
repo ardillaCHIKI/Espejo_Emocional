@@ -30,8 +30,11 @@ FOTOGRAMAS_CALENTAMIENTO = 10
 # ---------------------------------------------------------------------------
 
 # Detector que usa DeepFace para localizar la cara en la imagen.
-# "opencv" es el más rápido; "retinaface" es más preciso pero bastante más lento.
-DETECTOR_CARAS = "opencv"
+# - "retinaface": el más preciso; funciona bien con gafas, barba o la cara
+#   algo girada, y localiza los ojos para enderezar la cara. Es más lento.
+# - "ssd": término medio entre precisión y velocidad.
+# - "opencv": el más rápido, pero falla bastante con gafas.
+DETECTOR_CARAS = "retinaface"
 
 # Seguridad mínima (de 0 a 1) para aceptar que lo detectado es una cara.
 UMBRAL_CONFIANZA_CARA = 0.5
@@ -40,6 +43,9 @@ UMBRAL_CONFIANZA_CARA = 0.5
 # Por debajo, la cara no muestra una emoción clara.
 UMBRAL_EMOCION_FIABLE = 40
 
-# En la prueba en vivo, se analiza una de cada N imágenes de la cámara.
-# Analizarlas todas haría el vídeo muy lento.
-ANALIZAR_CADA_N_FOTOGRAMAS = 5
+# Número de fotos que se analizan para hacer la media de las emociones.
+# Con más fotos el resultado es más estable, pero tarda más.
+FOTOS_PARA_PROMEDIAR = 5
+
+# Segundos de espera entre cada foto de la ráfaga.
+PAUSA_ENTRE_FOTOS = 0.15
