@@ -45,7 +45,7 @@ UMBRAL_EMOCION_FIABLE = 40
 
 # Número de fotos que se analizan para hacer la media de las emociones.
 # Con más fotos el resultado es más estable, pero tarda más.
-FOTOS_PARA_PROMEDIAR = 1
+FOTOS_PARA_PROMEDIAR = 5
 
 # Segundos de espera entre cada foto de la ráfaga.
 PAUSA_ENTRE_FOTOS = 0.15
