@@ -21,7 +21,6 @@ ANCHO_CAMARA = 640
 ALTO_CAMARA = 480
 
 # Número de imágenes que se descartan justo al abrir la cámara.
-# Muchas webcams dan las primeras imágenes oscuras mientras ajustan la luz.
 FOTOGRAMAS_CALENTAMIENTO = 10
 
 
@@ -30,10 +29,6 @@ FOTOGRAMAS_CALENTAMIENTO = 10
 # ---------------------------------------------------------------------------
 
 # Detector que usa DeepFace para localizar la cara en la imagen.
-# - "retinaface": el más preciso; funciona bien con gafas, barba o la cara
-#   algo girada, y localiza los ojos para enderezar la cara. Es más lento.
-# - "ssd": término medio entre precisión y velocidad.
-# - "opencv": el más rápido, pero falla bastante con gafas.
 DETECTOR_CARAS = "opencv"
 
 # Seguridad mínima (de 0 a 1) para aceptar que lo detectado es una cara.
@@ -48,4 +43,4 @@ UMBRAL_EMOCION_FIABLE = 40
 FOTOS_PARA_PROMEDIAR = 5
 
 # Segundos de espera entre cada foto de la ráfaga.
-PAUSA_ENTRE_FOTOS = 0.15
+PAUSA_ENTRE_FOTOS = 0.3
