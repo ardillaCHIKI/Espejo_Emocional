@@ -10,10 +10,11 @@ Recibe una imagen (la foto de la cámara) y devuelve:
 
 DeepFace es una librería con modelos de IA ya entrenados para analizar caras.
 Trabaja en dos pasos:
-  1. Un DETECTOR localiza la cara en la imagen (usamos RetinaFace, que
-     funciona bien con gafas, barba o la cara un poco girada).
+  1. Un DETECTOR localiza la cara en la imagen (el que se elige en
+     config.DETECTOR_CARAS).
   2. Un CLASIFICADOR mira esa cara y da un porcentaje a cada una de las
-     7 emociones.
+     7 emociones. La emoción elegida es la de mayor porcentaje, también
+     cuando es "neutral": todas las emociones generan prompt.
 
 Para que el resultado sea más fiable, no nos fiamos de una sola imagen:
 se analizan varias y se hace la MEDIA de los porcentajes. Así un fallo

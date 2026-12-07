@@ -12,6 +12,7 @@ Prueba rápida (desde la carpeta raíz del proyecto):
 """
 
 import platform
+import time
 
 import cv2
 
@@ -97,6 +98,24 @@ def capturar_foto(indice=config.INDICE_CAMARA):
     """
     with Camara(indice) as camara:
         return camara.leer_fotograma()
+
+
+def capturar_fotos(cantidad=config.FOTOS_PARA_PROMEDIAR,
+                   pausa=config.PAUSA_ENTRE_FOTOS,
+                   indice=config.INDICE_CAMARA):
+    """
+    Hace una ráfaga de varias fotos seguidas, encendiendo la cámara una sola vez.
+
+    Sirve para que el detector haga la media de varias fotos en lugar de
+    fiarse de una sola (que puede salir con un parpadeo o un reflejo).
+    Las fotos no se guardan en el disco (privacidad).
+    """
+    fotos = []
+    with Camara(indice) as camara:
+        for _ in range(cantidad):
+            fotos.append(camara.leer_fotograma())
+            time.sleep(pausa)
+    return fotos
 
 
 def bgr_a_rgb(fotograma):

@@ -44,3 +44,20 @@ FOTOS_PARA_PROMEDIAR = 5
 
 # Segundos de espera entre cada foto de la ráfaga.
 PAUSA_ENTRE_FOTOS = 0.3
+
+
+# ---------------------------------------------------------------------------
+# IA de texto que escribe el prompt (Ollama)
+# ---------------------------------------------------------------------------
+
+# Modelo de lenguaje que usa Ollama. Hay que descargarlo antes con:
+#     ollama pull llama3.2:3b
+MODELO_TEXTO = "llama3.2:3b"
+
+# "Creatividad" de la IA de texto: 0 = escribe casi siempre lo mismo,
+# 1 = escenas muy variadas. Con 0.9 cada foto da una escena distinta.
+TEMPERATURA_TEXTO = 0.9
+
+# Longitud máxima del prompt, en palabras.
+# Los modelos de imágenes solo tienen en cuenta el principio de textos largos.
+MAX_PALABRAS_PROMPT = 60
