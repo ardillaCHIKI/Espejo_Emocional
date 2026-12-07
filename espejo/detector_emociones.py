@@ -25,6 +25,7 @@ Prueba en vivo con la webcam (desde la carpeta raíz del proyecto):
 """
 
 import os
+import threading
 from collections import deque
 from dataclasses import dataclass
 
@@ -37,6 +38,11 @@ from deepface import DeepFace
 
 from espejo import config
 from espejo.emociones import nivel_intensidad, traducir
+
+# DeepFace no está preparado para analizar dos imágenes a la vez desde
+# hilos distintos. Este "candado" hace que, si dos partes del programa
+# piden un análisis al mismo tiempo, una espere a que termine la otra.
+_bloqueo_deepface = threading.Lock()
 
 
 @dataclass
@@ -92,14 +98,15 @@ def detectar_emocion(fotograma):
     Si no hay ninguna cara en la imagen, devuelve None.
     """
     try:
-        caras = DeepFace.analyze(
-            img_path=fotograma,
-            actions=["emotion"],
-            detector_backend=config.DETECTOR_CARAS,
-            enforce_detection=True,  # si no hay cara, DeepFace lanza un error
-            align=True,              # endereza la cara usando la posición de los ojos
-            silent=True,
-        )
+        with _bloqueo_deepface:
+            caras = DeepFace.analyze(
+                img_path=fotograma,
+                actions=["emotion"],
+                detector_backend=config.DETECTOR_CARAS,
+                enforce_detection=True,  # si no hay cara, DeepFace lanza un error
+                align=True,              # endereza la cara usando la posición de los ojos
+                silent=True,
+            )
     except ValueError:
         # DeepFace lanza un ValueError cuando no encuentra ninguna cara.
         return None
@@ -173,38 +180,10 @@ class SuavizadorEmociones:
 # Solo se ejecuta al lanzar este fichero directamente, no al importarlo.
 # ---------------------------------------------------------------------------
 if __name__ == "__main__":
-    import threading
-
     import cv2
 
     from espejo.camara import Camara, CamaraError
-
-    VERDE = (80, 200, 120)
-    NARANJA = (91, 138, 255)
-    BLANCO = (238, 243, 246)
-
-    def dibujar_resultado(imagen, resultado):
-        """Dibuja el recuadro de la cara, la emoción y una barra por emoción."""
-        if resultado is None:
-            cv2.putText(imagen, "Sin cara detectada", (20, 40),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.9, NARANJA, 2)
-            return
-
-        x, y, ancho, alto = resultado.region
-        color = VERDE if resultado.fiable else NARANJA
-        cv2.rectangle(imagen, (x, y), (x + ancho, y + alto), color, 2)
-
-        etiqueta = f"{resultado.emocion_es} {resultado.intensidad:.0f}% ({resultado.nivel})"
-        cv2.putText(imagen, etiqueta, (x, max(y - 10, 25)),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
-
-        # Barras con el porcentaje de cada emoción, en la esquina superior izquierda.
-        for i, (nombre, valor) in enumerate(resultado.puntuaciones.items()):
-            fila = 25 + i * 22
-            cv2.putText(imagen, f"{traducir(nombre):<12}", (10, fila),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, BLANCO, 1)
-            cv2.rectangle(imagen, (120, fila - 12), (120 + int(valor * 1.5), fila - 2),
-                          color, -1)
+    from espejo.visualizacion import dibujar_resultado
 
     print("Cargando los modelos (la primera vez tarda porque los descarga)...")
     cargar_modelo()

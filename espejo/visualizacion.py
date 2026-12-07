@@ -1,0 +1,50 @@
+"""
+visualizacion.py
+----------------
+Funciones para DIBUJAR sobre la imagen de la cámara:
+- el recuadro de la cara y la emoción detectada,
+- una barra con el porcentaje de cada emoción,
+- una línea de estado en la parte de abajo.
+
+Solo se usan en las pruebas con ventana de OpenCV (detector y orquestador).
+No contiene IA: únicamente dibuja lo que le dan.
+"""
+
+import cv2
+
+from espejo.emociones import traducir
+
+# Colores en formato BGR (azul, verde, rojo), que es el que usa OpenCV.
+VERDE = (80, 200, 120)
+NARANJA = (91, 138, 255)
+BLANCO = (238, 243, 246)
+FONDO_ESTADO = (43, 22, 20)
+
+FUENTE = cv2.FONT_HERSHEY_SIMPLEX
+
+
+def dibujar_resultado(imagen, resultado):
+    """Dibuja el recuadro de la cara, la emoción y una barra por emoción."""
+    if resultado is None:
+        cv2.putText(imagen, "Sin cara detectada", (20, 40), FUENTE, 0.9, NARANJA, 2)
+        return
+
+    x, y, ancho, alto = resultado.region
+    color = VERDE if resultado.fiable else NARANJA
+    cv2.rectangle(imagen, (x, y), (x + ancho, y + alto), color, 2)
+
+    etiqueta = f"{resultado.emocion_es} {resultado.intensidad:.0f}% ({resultado.nivel})"
+    cv2.putText(imagen, etiqueta, (x, max(y - 10, 25)), FUENTE, 0.8, color, 2)
+
+    # Barras con el porcentaje de cada emoción, en la esquina superior izquierda.
+    for i, (nombre, valor) in enumerate(resultado.puntuaciones.items()):
+        fila = 25 + i * 22
+        cv2.putText(imagen, f"{traducir(nombre):<12}", (10, fila), FUENTE, 0.5, BLANCO, 1)
+        cv2.rectangle(imagen, (120, fila - 12), (120 + int(valor * 1.5), fila - 2), color, -1)
+
+
+def dibujar_estado(imagen, texto):
+    """Escribe un mensaje sobre una franja oscura en la parte de abajo."""
+    alto, ancho = imagen.shape[:2]
+    cv2.rectangle(imagen, (0, alto - 36), (ancho, alto), FONDO_ESTADO, -1)
+    cv2.putText(imagen, texto, (10, alto - 12), FUENTE, 0.6, BLANCO, 1)
