@@ -58,9 +58,11 @@ MODELO_TEXTO = "llama3.2:3b"
 # 1 = escenas muy variadas. Con 0.9 cada foto da una escena distinta.
 TEMPERATURA_TEXTO = 0.9
 
-# Longitud máxima del prompt, en palabras.
-# Los modelos de imágenes solo tienen en cuenta el principio de textos largos.
-MAX_PALABRAS_PROMPT = 60
+# Longitud máxima del texto que escribe la IA, en palabras.
+# El modelo de imágenes solo lee los primeros 77 "tokens" (trozos de palabra,
+# las comas también cuentan) y corta el resto. 35 palabras + las palabras
+# clave del principio quedan por debajo de ese límite.
+MAX_PALABRAS_PROMPT = 35
 
 
 # ---------------------------------------------------------------------------

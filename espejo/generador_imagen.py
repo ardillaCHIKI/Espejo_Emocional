@@ -26,8 +26,15 @@ from pathlib import Path
 
 import torch
 from diffusers import AutoPipelineForText2Image
+from diffusers.utils import logging as registro_diffusers
+from transformers.utils import logging as registro_transformers
 
 from espejo import config
+
+# Oculta los avisos técnicos de diffusers y transformers en la terminal
+# (solo se mostrarán los errores de verdad).
+registro_diffusers.set_verbosity_error()
+registro_transformers.set_verbosity_error()
 
 # El modelo tarda en cargarse, así que se carga una sola vez y se guarda aquí
 # para reutilizarlo en todas las imágenes (None = todavía no se ha cargado).

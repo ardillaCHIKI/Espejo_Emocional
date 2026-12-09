@@ -12,6 +12,13 @@ emoción con esa intensidad.
 Todas las emociones generan prompt, también "neutral", que se interpreta
 como calma y equilibrio.
 
+Para que la imagen transmita la emoción correcta:
+  - a la IA de texto se le dan "pistas visuales" de cada emoción
+    (por ejemplo, para "enfadado": fuego, objetos rotos, rojo y negro...);
+  - al prompt final se le añaden delante unas palabras clave de la emoción
+    ("furious, raging, aggressive, ..."), porque el modelo de imágenes da
+    más importancia a lo que va primero.
+
 Si Ollama no está abierto o falla, se usa una escena de reserva (definida en
 emociones.py) para que la aplicación nunca se quede bloqueada.
 
@@ -24,19 +31,27 @@ from dataclasses import dataclass
 import ollama
 
 from espejo import config
-from espejo.emociones import EMOCIONES_EN, ESCENAS_RESERVA, INTENSIDAD_EN
+from espejo.emociones import (
+    EMOCIONES_EN,
+    ESCENAS_RESERVA,
+    INTENSIDAD_EN,
+    PALABRAS_CLAVE,
+    PISTAS_VISUALES,
+)
 
 # Instrucciones fijas que recibe la IA de texto antes de cada petición.
 # Están en inglés porque el prompt tiene que salir en inglés.
 INSTRUCCIONES = (
     "You write prompts for an AI image generator. "
-    "The user gives you an emotion and its intensity. "
+    "The user gives you an emotion, its intensity and some visual cues. "
     "Describe ONE scene (a landscape, a place, an object or a situation) that "
-    "makes the viewer feel that emotion with that intensity. "
-    "Rules: write in English; one single line; between 25 and 45 words; "
-    "comma-separated visual details (subject, setting, lighting, colors, style); "
-    "do not include faces or written text; no explanations, no quotes, "
-    "no introduction."
+    "makes the viewer clearly feel THAT emotion, not a different one, "
+    "with that intensity. Build the scene from the visual cues. "
+    "Rules: write in English; one single line; between 20 and 30 words; "
+    "comma-separated visual details, the most important ones first; "
+    "do not include faces or written text; "
+    "no human bodies, corpses or wounds, and no extreme gore; "
+    "no explanations, no quotes, no introduction."
 )
 
 
@@ -57,20 +72,31 @@ def generar_prompt(emocion, nivel):
     Los valores son los del ResultadoEmocion del detector.
     """
     try:
-        return PromptGenerado(texto=_pedir_a_la_ia(emocion, nivel), origen="ia")
+        escena = _pedir_a_la_ia(emocion, nivel)
+        return PromptGenerado(texto=_con_palabras_clave(emocion, escena), origen="ia")
     except (ConnectionError, ollama.ResponseError) as error:
         # ConnectionError: Ollama no está abierto.
         # ResponseError: el modelo no está descargado o la respuesta no sirve.
+        escena = _prompt_de_reserva(emocion, nivel)
         return PromptGenerado(
-            texto=_prompt_de_reserva(emocion, nivel),
+            texto=_con_palabras_clave(emocion, escena),
             origen="reserva",
             aviso=str(error),
         )
 
 
+def _con_palabras_clave(emocion, escena):
+    """Pone delante de la escena las palabras clave de la emoción."""
+    return f"{PALABRAS_CLAVE[emocion]}, {escena}"
+
+
 def _pedir_a_la_ia(emocion, nivel):
     """Le pide el prompt al modelo de lenguaje a través de Ollama."""
-    mensaje = f"Emotion: {EMOCIONES_EN[emocion]}. Intensity: {INTENSIDAD_EN[nivel]}."
+    mensaje = (
+        f"Emotion: {EMOCIONES_EN[emocion]}. "
+        f"Intensity: {INTENSIDAD_EN[nivel]}. "
+        f"Visual cues: {PISTAS_VISUALES[emocion]}."
+    )
 
     respuesta = ollama.chat(
         model=config.MODELO_TEXTO,
@@ -105,14 +131,14 @@ def _limpiar(texto):
     prompt = prompt.strip(" \"'")
 
     palabras = prompt.split()
-    return " ".join(palabras[:config.MAX_PALABRAS_PROMPT])
+    return " ".join(palabras[:config.MAX_PALABRAS_PROMPT]).rstrip(" ,.;")
 
 
 def _prompt_de_reserva(emocion, nivel):
     """Prompt preparado de antemano, para cuando la IA de texto no responde."""
     return (
-        f"{ESCENAS_RESERVA[emocion]}, {INTENSIDAD_EN[nivel]} feeling of "
-        f"{EMOCIONES_EN[emocion]}, highly detailed, cinematic lighting"
+        f"{ESCENAS_RESERVA[emocion]}, {INTENSIDAD_EN[nivel]} intensity, "
+        "highly detailed, cinematic lighting"
     )
 
 
