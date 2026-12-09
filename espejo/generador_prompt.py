@@ -35,8 +35,7 @@ INSTRUCCIONES = (
     "makes the viewer feel that emotion with that intensity. "
     "Rules: write in English; one single line; between 25 and 45 words; "
     "comma-separated visual details (subject, setting, lighting, colors, style); "
-    "do not include faces or written text; keep it suitable for all audiences "
-    "(no gore, corpses, blood or violence); no explanations, no quotes, "
+    "do not include faces or written text; no explanations, no quotes, "
     "no introduction."
 )
 
