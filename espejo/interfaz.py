@@ -3,24 +3,39 @@ interfaz.py
 -----------
 La aplicación web del proyecto, hecha con Streamlit.
 
-Une todas las partes en una sola pantalla:
-  1. Botón "Capturar emoción" -> la cámara hace una ráfaga de fotos.
-  2. El detector reconoce la emoción (se muestran los porcentajes).
-  3. La IA de texto escribe el prompt (se muestra el texto).
-  4. La IA de imágenes crea una imagen única (se muestra la imagen).
+Pantalla dividida en dos columnas:
+  - IZQUIERDA: la cámara en directo (con el recuadro de la cara y el
+    porcentaje de cada emoción) y el botón "Capturar emoción".
+  - DERECHA: el espacio donde aparece la imagen generada, junto con la
+    emoción detectada y el prompt.
+
+Al pulsar el botón se usan las últimas fotos de la cámara para:
+  emoción -> prompt -> imagen
+Ese trabajo se hace en segundo plano (en otro hilo), así que la cámara
+sigue en directo mientras se genera la imagen.
 
 Este fichero solo se ocupa de MOSTRAR las cosas: el trabajo lo hacen los
-demás módulos, a través del orquestador.
+demás módulos (cámara, detector, orquestador...).
 
 No se arranca directamente: se lanza desde la raíz del proyecto con
     python main.py
 """
 
+import threading
+import time
+from collections import deque
+
+import cv2
 import streamlit as st
 
-from espejo.camara import CamaraError, bgr_a_rgb, capturar_fotos
-from espejo.emociones import traducir
+from espejo import config
+from espejo.camara import Camara, CamaraError, bgr_a_rgb
+from espejo.detector_emociones import SuavizadorEmociones, detectar_emocion
 from espejo.orquestador import anadir_imagen, de_fotos_a_prompt, preparar
+from espejo.visualizacion import dibujar_resultado
+
+# Pausa entre imagen e imagen del vídeo (unas 30 imágenes por segundo).
+PAUSA_VIDEO = 0.03
 
 
 @st.cache_resource(show_spinner="Cargando los modelos de IA (la primera vez tarda un rato)...")
@@ -36,99 +51,219 @@ def cargar_modelos():
 
 
 def mostrar_app():
-    """Dibuja la página completa. Es la función que llama main.py."""
+    """Dibuja la página completa y mantiene la cámara en directo. La llama main.py."""
     st.set_page_config(page_title="Espejo Emocional", page_icon="🪞", layout="wide")
-
     st.title("🪞 Espejo Emocional Generativo")
-    st.write(
-        "Ponte delante de la cámara, expresa una emoción y pulsa el botón. "
-        "La IA reconocerá cómo te sientes y creará una imagen única que lo represente."
-    )
+    st.write("Expresa una emoción delante de la cámara y pulsa el botón: "
+             "la IA creará una imagen única que la represente.")
 
     cargar_modelos()
+    iniciar_sesion()
 
-    pulsado = st.button("📸 Capturar emoción", type="primary", width="stretch")
-    columna_emocion, columna_imagen = st.columns(2)
+    columna_camara, columna_imagen = st.columns(2, gap="large")
+
+    with columna_camara:
+        st.subheader("📷 Cámara en directo")
+        marco_camara = st.empty()  # hueco que se irá rellenando con cada imagen
+        pulsado = st.button("📸 Capturar emoción", type="primary", width="stretch")
+
+    with columna_imagen:
+        st.subheader("🎨 Imagen generada")
+        zona_imagen = st.empty()   # hueco para la imagen, la emoción y el prompt
 
     if pulsado:
-        capturar_y_generar(columna_emocion, columna_imagen)
-    elif "resultado" in st.session_state:
-        # Si la página se recarga sin pulsar el botón, se vuelve a mostrar
-        # el último resultado (guardado en memoria, no en el disco).
-        mostrar_emocion(columna_emocion, st.session_state["foto"], st.session_state["resultado"])
-        mostrar_imagen(columna_imagen, st.session_state["resultado"])
+        empezar_generacion()
+
+    bucle_camara(marco_camara, zona_imagen)
 
 
-def capturar_y_generar(columna_emocion, columna_imagen):
-    """Hace todo el recorrido mostrando cada parte en cuanto está lista."""
-    st.session_state.pop("resultado", None)
+# ---------------------------------------------------------------------------
+# Datos que se conservan entre ejecuciones del script (memoria de la sesión)
+# ---------------------------------------------------------------------------
 
-    # 1. Cámara: ráfaga de fotos.
-    try:
-        with st.spinner("Haciendo las fotos..."):
-            fotos = capturar_fotos()
-    except CamaraError as error:
-        st.error(f"Problema con la cámara: {error}")
+def iniciar_sesion():
+    """Crea, solo la primera vez, los datos que se guardan en la sesión."""
+    sesion = st.session_state
+    sesion.setdefault("ultimas_fotos", deque(maxlen=config.FOTOS_PARA_PROMEDIAR))
+    sesion.setdefault("suavizador", SuavizadorEmociones())
+    sesion.setdefault("directo", {"resultado": None, "analizando": False})
+    sesion.setdefault("trabajo", None)    # generación en marcha (o None)
+    sesion.setdefault("resultado", None)  # último ResultadoEspejo terminado
+    sesion.setdefault("aviso", "")        # último aviso (sin cara, error...)
+
+
+# ---------------------------------------------------------------------------
+# Generación (emoción -> prompt -> imagen) en segundo plano
+# ---------------------------------------------------------------------------
+
+def empezar_generacion():
+    """Se ejecuta al pulsar el botón: lanza la generación en otro hilo."""
+    sesion = st.session_state
+
+    if sesion["trabajo"] is not None:
+        st.toast("Ya se está generando una imagen, espera a que termine.")
+        return
+    if not sesion["ultimas_fotos"]:
+        st.toast("Espera a que se vea la cámara y vuelve a pulsar.")
         return
 
-    # 2 y 3. Emoción y prompt.
-    with st.spinner("Reconociendo la emoción y escribiendo el prompt..."):
+    trabajo = {"fase": "Reconociendo la emoción...", "resultado": None,
+               "terminado": False, "aviso": ""}
+    sesion["trabajo"] = trabajo
+    sesion["aviso"] = ""
+    fotos = list(sesion["ultimas_fotos"])
+    threading.Thread(target=generar, args=(trabajo, fotos), daemon=True).start()
+
+
+def generar(trabajo, fotos):
+    """
+    Hace el recorrido completo y va anotando en 'trabajo' por dónde va.
+    Se ejecuta en otro hilo, así que NO puede usar funciones de Streamlit:
+    solo rellena 'trabajo', y el bucle de la cámara lo muestra.
+    """
+    try:
+        trabajo["fase"] = "Reconociendo la emoción y escribiendo el prompt..."
         resultado = de_fotos_a_prompt(fotos)
 
-    if resultado is None:
-        st.warning(
-            "No se ha detectado ninguna cara. Colócate de frente a la cámara, "
-            "con buena luz, y vuelve a intentarlo."
-        )
+        if resultado is None:
+            trabajo["aviso"] = ("No se ha detectado ninguna cara. Colócate de frente "
+                                "a la cámara, con buena luz, y vuelve a intentarlo.")
+            return
+
+        trabajo["resultado"] = resultado  # ya se pueden mostrar emoción y prompt
+        trabajo["fase"] = "Generando la imagen (puede tardar)..."
+        anadir_imagen(resultado)
+    except Exception as error:  # cualquier fallo se muestra en la página
+        trabajo["aviso"] = f"Ha ocurrido un error al generar: {error}"
+    finally:
+        trabajo["terminado"] = True
+
+
+def recoger_trabajo_terminado():
+    """Si la generación ha terminado, guarda su resultado en la sesión."""
+    sesion = st.session_state
+    trabajo = sesion["trabajo"]
+    if trabajo is None or not trabajo["terminado"]:
         return
 
-    foto = bgr_a_rgb(fotos[-1])
-    mostrar_emocion(columna_emocion, foto, resultado)
-
-    # 4. Imagen.
-    with columna_imagen:
-        with st.spinner("Generando la imagen (puede tardar)..."):
-            anadir_imagen(resultado)
-    mostrar_imagen(columna_imagen, resultado)
-
-    # Se guarda en la memoria de la sesión para no perderlo al recargar.
-    st.session_state["foto"] = foto
-    st.session_state["resultado"] = resultado
+    if trabajo["resultado"] is not None and trabajo["resultado"].imagen is not None:
+        sesion["resultado"] = trabajo["resultado"]
+    sesion["aviso"] = trabajo["aviso"]
+    sesion["trabajo"] = None
 
 
-def mostrar_emocion(columna, foto, resultado):
-    """Columna izquierda: la foto, la emoción con sus porcentajes y el prompt."""
-    emocion = resultado.emocion
+# ---------------------------------------------------------------------------
+# Bucle de la cámara en directo
+# ---------------------------------------------------------------------------
 
-    with columna:
-        st.subheader("Tu emoción")
-        st.image(foto, caption="Foto analizada (no se guarda en el disco)", width="stretch")
-        st.markdown(
-            f"### {emocion.emocion_es.capitalize()} · "
-            f"{emocion.intensidad:.0f} % ({emocion.nivel})"
-        )
+def bucle_camara(marco_camara, zona_imagen):
+    """
+    Lee la cámara continuamente y actualiza la página.
+    Cuando se pulsa un botón, Streamlit interrumpe este bucle (y la cámara se
+    cierra sola gracias al "with"); al volver a ejecutarse el script, empieza otra vez.
+    """
+    sesion = st.session_state
+    estado_mostrado = None  # para repintar la zona de la imagen solo si cambia
 
-        # Una barra por emoción, de mayor a menor porcentaje.
-        ordenadas = sorted(emocion.puntuaciones.items(), key=lambda par: par[1], reverse=True)
-        for nombre, valor in ordenadas:
-            st.progress(min(int(valor), 100), text=f"{traducir(nombre).capitalize()}: {valor:.0f} %")
+    try:
+        with Camara() as camara:
+            ultimo_guardado = 0.0
+            while True:
+                fotograma = cv2.flip(camara.leer_fotograma(), 1)  # efecto espejo
 
-        st.markdown("**Prompt generado por la IA de texto**")
-        st.info(resultado.prompt.texto)
-        if resultado.prompt.origen == "reserva":
-            st.warning(
-                "No se ha podido usar la IA de texto (¿está Ollama abierto?), "
-                f"así que se ha usado una escena de reserva. Detalle: {resultado.prompt.aviso}"
-            )
+                # Se guarda una copia limpia (sin dibujos) cada cierto tiempo:
+                # son las fotos que se usarán al pulsar el botón.
+                ahora = time.monotonic()
+                if ahora - ultimo_guardado >= config.PAUSA_ENTRE_FOTOS:
+                    sesion["ultimas_fotos"].append(fotograma.copy())
+                    ultimo_guardado = ahora
+
+                analizar_en_directo(fotograma)
+                dibujar_resultado(fotograma, sesion["directo"]["resultado"])
+                marco_camara.image(bgr_a_rgb(fotograma), width="stretch")
+
+                recoger_trabajo_terminado()
+                estado_actual = estado_de_la_zona()
+                if estado_actual != estado_mostrado:
+                    pintar_zona_imagen(zona_imagen)
+                    estado_mostrado = estado_actual
+
+                time.sleep(PAUSA_VIDEO)
+    except CamaraError as error:
+        marco_camara.error(f"Problema con la cámara: {error}")
+        pintar_zona_imagen(zona_imagen)
 
 
-def mostrar_imagen(columna, resultado):
-    """Columna derecha: la imagen creada por la IA."""
-    imagen = resultado.imagen
+def analizar_en_directo(fotograma):
+    """
+    Lanza el análisis de la emoción en directo en otro hilo (para que el vídeo
+    no se congele). Se pausa mientras se genera una imagen, para dejarle todo
+    el procesador a la IA de imágenes.
+    """
+    sesion = st.session_state
+    directo = sesion["directo"]
+    if directo["analizando"] or sesion["trabajo"] is not None:
+        return
 
-    with columna:
-        st.subheader("Imagen generada")
+    directo["analizando"] = True
+    suavizador = sesion["suavizador"]
+
+    def analizar(imagen):
+        directo["resultado"] = suavizador.actualizar(detectar_emocion(imagen))
+        directo["analizando"] = False
+
+    threading.Thread(target=analizar, args=(fotograma.copy(),), daemon=True).start()
+
+
+# ---------------------------------------------------------------------------
+# Zona de la derecha: imagen generada, emoción y prompt
+# ---------------------------------------------------------------------------
+
+def estado_de_la_zona():
+    """Resumen de lo que hay que mostrar; si no cambia, no se repinta."""
+    sesion = st.session_state
+    trabajo = sesion["trabajo"]
+    if trabajo is not None:
+        return ("trabajando", trabajo["fase"], trabajo["resultado"] is not None)
+    return ("quieto", id(sesion["resultado"]), sesion["aviso"])
+
+
+def pintar_zona_imagen(zona_imagen):
+    """Dibuja la columna derecha según el momento en que estemos."""
+    sesion = st.session_state
+    trabajo = sesion["trabajo"]
+
+    with zona_imagen.container():
+        if trabajo is not None:
+            st.info(f"⏳ {trabajo['fase']}")
+            if trabajo["resultado"] is not None:
+                mostrar_emocion_y_prompt(trabajo["resultado"])
+            return
+
+        if sesion["aviso"]:
+            st.warning(sesion["aviso"])
+
+        resultado = sesion["resultado"]
+        if resultado is None:
+            st.info("Aquí aparecerá la imagen generada. "
+                    "Pon una emoción y pulsa «Capturar emoción».")
+            return
+
+        imagen = resultado.imagen
         st.image(imagen.imagen, caption=f"Creada por la IA en {imagen.segundos:.1f} s",
                  width="stretch")
+        mostrar_emocion_y_prompt(resultado)
         if imagen.ruta:
             st.caption(f"Guardada en {imagen.ruta}")
+
+
+def mostrar_emocion_y_prompt(resultado):
+    """La emoción detectada y el prompt que ha escrito la IA de texto."""
+    emocion = resultado.emocion
+    st.markdown(f"**Emoción detectada:** {emocion.emocion_es} · "
+                f"{emocion.intensidad:.0f} % ({emocion.nivel})")
+    st.markdown("**Prompt:**")
+    st.caption(resultado.prompt.texto)
+    if resultado.prompt.origen == "reserva":
+        st.warning("No se ha podido usar la IA de texto (¿está Ollama abierto?), "
+                   "así que se ha usado una escena de reserva.")
