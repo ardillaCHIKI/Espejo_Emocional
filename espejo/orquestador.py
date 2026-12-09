@@ -4,11 +4,14 @@ orquestador.py
 El "director de orquesta" del proyecto: une todos los pasos en orden.
 Los demás módulos hacen cada uno una sola cosa; este decide el orden.
 
-De momento hace el camino de la CARA al PROMPT:
+El recorrido completo, de la CARA a la IMAGEN:
 
     cámara (ráfaga de fotos) -> detector de emociones -> generador de prompt
+                                                      -> generador de imagen
 
-Más adelante se añadirá el último paso: prompt -> imagen.
+Funciones principales:
+- de_cara_a_prompt():  cámara -> emoción -> prompt
+- de_cara_a_imagen():  cámara -> emoción -> prompt -> imagen
 
 Prueba con la cámara en directo (desde la carpeta raíz del proyecto):
     python -m espejo.orquestador
@@ -19,9 +22,11 @@ from dataclasses import dataclass
 from espejo.camara import capturar_fotos
 from espejo.detector_emociones import (
     ResultadoEmocion,
-    cargar_modelo,
     detectar_emocion_promediada,
 )
+from espejo.detector_emociones import cargar_modelo as cargar_modelo_emociones
+from espejo.generador_imagen import ImagenGenerada, generar_imagen
+from espejo.generador_imagen import cargar_modelo as cargar_modelo_imagenes
 from espejo.generador_prompt import PromptGenerado, generar_prompt
 
 
@@ -29,16 +34,20 @@ from espejo.generador_prompt import PromptGenerado, generar_prompt
 class ResultadoEspejo:
     """Todo lo que produce una pasada del espejo."""
 
-    emocion: ResultadoEmocion   # qué emoción se ha detectado y con qué intensidad
-    prompt: PromptGenerado      # el texto para la IA de imágenes
+    emocion: ResultadoEmocion           # qué emoción se ha detectado y con qué intensidad
+    prompt: PromptGenerado              # el texto para la IA de imágenes
+    imagen: ImagenGenerada = None       # la imagen creada (None si aún no se ha generado)
 
 
-def preparar():
+def preparar(con_imagenes=True):
     """
     Carga los modelos al arrancar la aplicación, para que la espera de la
     primera vez no ocurra al hacer la primera foto.
+    Con con_imagenes=False solo carga el de emociones (más rápido).
     """
-    cargar_modelo()
+    cargar_modelo_emociones()
+    if con_imagenes:
+        cargar_modelo_imagenes()
 
 
 def de_fotos_a_prompt(fotos):
@@ -57,16 +66,43 @@ def de_fotos_a_prompt(fotos):
 
 
 def de_cara_a_prompt():
+    """Hace una ráfaga de fotos con la cámara y genera el prompt."""
+    return de_fotos_a_prompt(capturar_fotos())
+
+
+def anadir_imagen(resultado):
     """
-    Hace una ráfaga de fotos con la cámara y genera el prompt.
+    Último paso: genera la imagen a partir del prompt de un ResultadoEspejo
+    y la guarda en ese mismo resultado.
+    """
+    resultado.imagen = generar_imagen(resultado.prompt.texto, nombre=resultado.emocion.emocion)
+    return resultado
+
+
+def de_fotos_a_imagen(fotos):
+    """
+    El recorrido completo a partir de unas fotos: emoción -> prompt -> imagen.
+    Devuelve un ResultadoEspejo, o None si no hay ninguna cara en las fotos.
+    """
+    resultado = de_fotos_a_prompt(fotos)
+    if resultado is None:
+        return None
+    return anadir_imagen(resultado)
+
+
+def de_cara_a_imagen():
+    """
+    El recorrido completo desde la cámara: hace la ráfaga de fotos, detecta
+    la emoción, genera el prompt y crea la imagen.
     Es lo que usará la aplicación al pulsar el botón "Capturar emoción".
     """
-    return de_fotos_a_prompt(capturar_fotos())
+    return de_fotos_a_imagen(capturar_fotos())
 
 
 # ---------------------------------------------------------------------------
 # Prueba del módulo: cámara en directo con el porcentaje de cada emoción.
-# Al pulsar ESPACIO se genera el prompt con las últimas fotos de la cámara.
+# Al pulsar ESPACIO se genera el prompt y la imagen con las últimas fotos,
+# y la imagen se muestra en una segunda ventana.
 # Solo se ejecuta al lanzar este fichero directamente, no al importarlo.
 # ---------------------------------------------------------------------------
 if __name__ == "__main__":
@@ -79,14 +115,14 @@ if __name__ == "__main__":
     from espejo import config
     from espejo.camara import Camara, CamaraError
     from espejo.detector_emociones import SuavizadorEmociones, detectar_emocion
-    from espejo.visualizacion import dibujar_estado, dibujar_resultado
+    from espejo.visualizacion import dibujar_estado, dibujar_resultado, pil_a_opencv
 
     TECLA_ESPACIO = 32
     TECLA_ESC = 27
 
-    print("Cargando los modelos...")
+    print("Cargando los modelos (emociones e imágenes)...")
     preparar()
-    print("Listo. En la ventana: ESPACIO = generar prompt, Q o ESC = salir.")
+    print("Listo. En la ventana: ESPACIO = generar imagen, Q o ESC = salir.")
 
     suavizador = SuavizadorEmociones()
     # Mientras la ventana está abierta, la cámara está ocupada, así que no se
@@ -94,10 +130,11 @@ if __name__ == "__main__":
     # fotos (una cada PAUSA_ENTRE_FOTOS segundos) y se usan al pulsar ESPACIO.
     ultimas_fotos = deque(maxlen=config.FOTOS_PARA_PROMEDIAR)
     estado = {
-        "resultado": None,     # emoción en directo (la que se dibuja)
-        "analizando": False,   # hay un análisis en directo en marcha
-        "generando": False,    # se está generando un prompt
-        "mensaje": "ESPACIO: generar prompt  |  Q: salir",
+        "resultado": None,      # emoción en directo (la que se dibuja)
+        "analizando": False,    # hay un análisis en directo en marcha
+        "generando": False,     # se está generando el prompt o la imagen
+        "imagen_nueva": None,   # imagen lista para mostrar en la segunda ventana
+        "mensaje": "ESPACIO: generar imagen  |  Q: salir",
     }
 
     def analizar_en_segundo_plano(imagen):
@@ -106,20 +143,31 @@ if __name__ == "__main__":
         estado["analizando"] = False
 
     def generar_en_segundo_plano(fotos):
-        """Genera el prompt sin congelar el vídeo y lo muestra en la terminal."""
+        """Genera el prompt y la imagen sin congelar el vídeo."""
+        estado["mensaje"] = "Generando prompt..."
         resultado = de_fotos_a_prompt(fotos)
 
         if resultado is None:
             print("\nNo se ha detectado ninguna cara en las fotos.")
             estado["mensaje"] = "Sin cara en las fotos. Prueba otra vez (ESPACIO)"
-        else:
-            emocion = resultado.emocion
-            print(f"\nEmoción: {emocion.emocion_es} ({emocion.intensidad:.0f} %, {emocion.nivel})")
-            print(f"Prompt ({resultado.prompt.origen}): {resultado.prompt.texto}")
-            if resultado.prompt.aviso:
-                print(f"Aviso: {resultado.prompt.aviso}")
-            estado["mensaje"] = "Prompt listo: mira la terminal  |  ESPACIO: otro"
+            estado["generando"] = False
+            return
 
+        emocion = resultado.emocion
+        print(f"\nEmoción: {emocion.emocion_es} ({emocion.intensidad:.0f} %, {emocion.nivel})")
+        print(f"Prompt ({resultado.prompt.origen}): {resultado.prompt.texto}")
+        if resultado.prompt.aviso:
+            print(f"Aviso: {resultado.prompt.aviso}")
+
+        estado["mensaje"] = "Generando imagen..."
+        anadir_imagen(resultado)
+        print(f"Imagen generada en {resultado.imagen.segundos:.1f} s"
+              + (f" -> {resultado.imagen.ruta}" if resultado.imagen.ruta else ""))
+
+        # Las ventanas de OpenCV solo se pueden abrir desde el hilo principal,
+        # así que aquí solo se deja la imagen preparada y el bucle la muestra.
+        estado["imagen_nueva"] = pil_a_opencv(resultado.imagen.imagen)
+        estado["mensaje"] = "Imagen lista  |  ESPACIO: otra  |  Q: salir"
         estado["generando"] = False
 
     try:
@@ -136,15 +184,21 @@ if __name__ == "__main__":
                     ultimo_guardado = ahora
 
                 # Análisis en directo en un hilo aparte (el vídeo sigue fluido).
-                if not estado["analizando"]:
+                # Mientras se genera la imagen se pausa, para dejarle todo el
+                # procesador a la IA de imágenes.
+                if not estado["analizando"] and not estado["generando"]:
                     estado["analizando"] = True
                     threading.Thread(target=analizar_en_segundo_plano,
                                      args=(fotograma.copy(),), daemon=True).start()
 
                 dibujar_resultado(fotograma, estado["resultado"])
-                dibujar_estado(fotograma, "Generando prompt..." if estado["generando"]
-                               else estado["mensaje"])
-                cv2.imshow("Espejo Emocional - de la cara al prompt", fotograma)
+                dibujar_estado(fotograma, estado["mensaje"])
+                cv2.imshow("Espejo Emocional - camara", fotograma)
+
+                # Si hay una imagen nueva, se muestra en una segunda ventana.
+                if estado["imagen_nueva"] is not None:
+                    cv2.imshow("Espejo Emocional - imagen generada", estado["imagen_nueva"])
+                    estado["imagen_nueva"] = None
 
                 tecla = cv2.waitKey(1) & 0xFF
                 if tecla in (ord("q"), TECLA_ESC):

@@ -61,3 +61,30 @@ TEMPERATURA_TEXTO = 0.9
 # Longitud máxima del prompt, en palabras.
 # Los modelos de imágenes solo tienen en cuenta el principio de textos largos.
 MAX_PALABRAS_PROMPT = 60
+
+
+# ---------------------------------------------------------------------------
+# IA de imágenes (diffusers)
+# ---------------------------------------------------------------------------
+
+# Modelo que convierte el prompt en una imagen. SD-Turbo es una versión
+# "destilada" (simplificada) de Stable Diffusion: genera la imagen en 1 solo
+# paso, así que es mucho más rápido y ligero que el Stable Diffusion normal.
+MODELO_IMAGEN = "stabilityai/sd-turbo"
+
+# Pasos de generación: 1 es lo más rápido; con 2-4 sale algo más detallada.
+PASOS_IMAGEN = 1
+
+# Tamaño de la imagen en píxeles (SD-Turbo está pensado para 512 x 512).
+TAMANO_IMAGEN = 512
+
+# Dónde se genera la imagen:
+# - "auto": usa la tarjeta gráfica NVIDIA si la hay y, si no, el procesador.
+# - "cpu": usa siempre el procesador (más lento, pero funciona en cualquier
+#   ordenador y no depende de la memoria de la tarjeta gráfica).
+DISPOSITIVO_IMAGEN = "auto"
+
+# Las imágenes generadas se guardan en esta carpeta (está en el .gitignore).
+# Solo se guardan las imágenes creadas por la IA, nunca las fotos de la cámara.
+GUARDAR_IMAGENES = True
+CARPETA_SALIDAS = "salidas"

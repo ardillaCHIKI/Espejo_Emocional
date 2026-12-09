@@ -11,6 +11,7 @@ No contiene IA: únicamente dibuja lo que le dan.
 """
 
 import cv2
+import numpy as np
 
 from espejo.emociones import traducir
 
@@ -41,6 +42,14 @@ def dibujar_resultado(imagen, resultado):
         fila = 25 + i * 22
         cv2.putText(imagen, f"{traducir(nombre):<12}", (10, fila), FUENTE, 0.5, BLANCO, 1)
         cv2.rectangle(imagen, (120, fila - 12), (120 + int(valor * 1.5), fila - 2), color, -1)
+
+
+def pil_a_opencv(imagen_pil):
+    """
+    Convierte una imagen de Pillow (la que devuelve la IA de imágenes, en RGB)
+    al formato de OpenCV (matriz de NumPy en BGR) para mostrarla en una ventana.
+    """
+    return cv2.cvtColor(np.array(imagen_pil), cv2.COLOR_RGB2BGR)
 
 
 def dibujar_estado(imagen, texto):
