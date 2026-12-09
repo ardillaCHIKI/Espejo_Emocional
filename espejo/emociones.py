@@ -54,7 +54,7 @@ EMOCIONES_EN = {
 PALABRAS_CLAVE = {
     "happy": "joyful, cheerful, bright",
     "sad": "melancholic, sorrowful, gloomy",
-    "angry": "furious, raging, aggressive",
+    "angry": "furious rage, angry, aggressive, violent",
     "surprise": "astonishing, awe-inspiring, unexpected",
     "fear": "terrifying, eerie, ominous",
     "disgust": "disgusting, repulsive, grotesque",
@@ -64,17 +64,45 @@ PALABRAS_CLAVE = {
 # Pistas visuales que se le dan a la IA de texto para cada emoción, para que
 # la escena que invente transmita de verdad esa emoción (y no otra parecida:
 # por ejemplo, que "enfadado" no salga como una escena de miedo).
+# Incluyen personas, animales, objetos y acciones, no solo paisajes.
 PISTAS_VISUALES = {
-    "happy": "warm sunlight, vivid warm colors, celebration, flowers, open spaces",
-    "sad": "rain, empty places, loneliness, dim light, cold blue and grey tones",
-    "angry": ("explosive energy, raging fire and flames, smashed and broken objects, "
-              "violent storm, sharp jagged shapes, intense red and black, high contrast"),
-    "surprise": "sudden bursts of light and color, unexpected magical things, wide dramatic views",
-    "fear": "darkness, thick fog, long shadows, abandoned places, cold moonlight",
-    "disgust": ("rotting food and decaying raw meat, maggots and flies, mold, "
-                "oozing slime, grimy textures, sickly green and brown tones"),
-    "neutral": "still water, soft daylight, minimal composition, balanced muted colors",
+    "happy": ("friends celebrating with confetti, a dog joyfully leaping, colorful balloons, "
+              "dancing, warm sunlight, vivid warm colors, playful motion"),
+    "sad": ("a lone person with an umbrella seen from behind, a wilted flower, an empty swing, "
+            "raindrops on a window, dim light, cold blue and grey tones"),
+    # El enfado se nota en algo que ATACA o DESTROZA, no en un paisaje oscuro
+    # (eso transmite miedo). Por eso las pistas son acción y agresividad.
+    "angry": ("a snarling wolf or charging bull with bared teeth, a fist smashing a table, "
+              "plates and glass shattering, explosions and raging flames, intense red and "
+              "black, harsh contrast, chaotic motion"),
+    "surprise": ("a gift box bursting open with magical light, a startled cat jumping back, "
+                 "fireworks, an unexpected giant creature, sparkles, wide dramatic angle"),
+    "fear": ("a shadowy figure in a dark doorway, glowing eyes in the darkness, an old toy "
+             "in an abandoned room, thick fog, long shadows, cold moonlight"),
+    "disgust": ("rotting food and decaying raw meat, maggots and flies, a fridge full of mold, "
+                "an overflowing grimy sink, cockroaches, oozing slime, sickly green and brown tones"),
+    "neutral": ("a cup of tea on a wooden table, a person reading by a window seen from behind, "
+                "a sleeping cat, soft daylight, balanced muted colors, simple composition"),
 }
+
+# Tipos de escena: en cada imagen se elige uno al azar y la IA de texto tiene
+# que usarlo. Así las imágenes no son siempre paisajes y hay mucha variedad.
+TIPOS_DE_ESCENA = [
+    "an animal doing something that shows the emotion",
+    "a person or people seen from behind or as silhouettes, in a situation that shows the emotion",
+    "everyday objects that tell a small story",
+    "a surreal, symbolic or dreamlike composition",
+    "a place or landscape",
+]
+
+# Estilos artísticos: también se elige uno al azar en cada imagen.
+ESTILOS_ARTISTICOS = [
+    "cinematic photograph",
+    "digital painting",
+    "oil painting",
+    "3D render",
+    "watercolor illustration",
+]
 
 # Cada nivel de intensidad, en inglés.
 INTENSIDAD_EN = {
@@ -86,13 +114,13 @@ INTENSIDAD_EN = {
 # Escena de reserva para cada emoción, por si la IA de texto no está
 # disponible (por ejemplo, si Ollama no está abierto).
 ESCENAS_RESERVA = {
-    "happy": "a sunlit field of wildflowers at golden hour, warm vibrant colors",
-    "sad": "an empty city street in the rain at dusk, blue and grey tones",
-    "angry": "a city street engulfed in raging flames, smashed cars, violent red storm",
-    "surprise": "colorful fireworks bursting over a night sky, sparkling lights",
-    "fear": "a dark misty forest at night, twisted trees, cold moonlight",
+    "happy": "a golden retriever joyfully leaping through colorful confetti at a birthday party",
+    "sad": "a lonely person with an umbrella seen from behind on an empty rainy street",
+    "angry": "a snarling black wolf with bared teeth, raging flames, shattered glass flying",
+    "surprise": "a gift box bursting open with magical light and sparkles, a startled cat",
+    "fear": "a shadowy figure standing in the dark doorway of an abandoned house",
     "disgust": "rotting raw meat covered in maggots and flies, oozing slime, moldy grimy kitchen",
-    "neutral": "a still lake at dawn with soft grey light, minimal and quiet",
+    "neutral": "a cup of tea on a wooden table by a window, a sleeping cat, soft daylight",
 }
 
 

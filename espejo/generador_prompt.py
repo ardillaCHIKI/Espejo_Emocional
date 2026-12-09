@@ -12,6 +12,10 @@ emoción con esa intensidad.
 Todas las emociones generan prompt, también "neutral", que se interpreta
 como calma y equilibrio.
 
+Para que las imágenes sean variadas (no siempre paisajes), en cada petición
+se elige al azar un TIPO DE ESCENA (un animal, personas de espaldas, objetos,
+algo surrealista o un paisaje) y un ESTILO ARTÍSTICO (fotografía, óleo...).
+
 Para que la imagen transmita la emoción correcta:
   - a la IA de texto se le dan "pistas visuales" de cada emoción
     (por ejemplo, para "enfadado": fuego, objetos rotos, rojo y negro...);
@@ -26,6 +30,7 @@ Prueba sin cámara (desde la carpeta raíz del proyecto):
     python -m espejo.generador_prompt
 """
 
+import random
 from dataclasses import dataclass
 
 import ollama
@@ -34,23 +39,28 @@ from espejo import config
 from espejo.emociones import (
     EMOCIONES_EN,
     ESCENAS_RESERVA,
+    ESTILOS_ARTISTICOS,
     INTENSIDAD_EN,
     PALABRAS_CLAVE,
     PISTAS_VISUALES,
+    TIPOS_DE_ESCENA,
 )
 
 # Instrucciones fijas que recibe la IA de texto antes de cada petición.
 # Están en inglés porque el prompt tiene que salir en inglés.
 INSTRUCCIONES = (
     "You write prompts for an AI image generator. "
-    "The user gives you an emotion, its intensity and some visual cues. "
-    "Describe ONE scene (a landscape, a place, an object or a situation) that "
-    "makes the viewer clearly feel THAT emotion, not a different one, "
-    "with that intensity. Build the scene from the visual cues. "
+    "The user gives you an emotion, its intensity, a type of scene, an art style "
+    "and some visual cues. "
+    "Describe ONE scene of that type that makes the viewer clearly feel THAT "
+    "emotion, not a different one, with that intensity. Show a clear main "
+    "subject doing something (an action or a small story), not just a view. "
+    "Use the visual cues and end with the art style. "
     "Rules: write in English; one single line; between 20 and 30 words; "
-    "comma-separated visual details, the most important ones first; "
-    "do not include faces or written text; "
-    "no human bodies, corpses or wounds, and no extreme gore; "
+    "comma-separated visual details, the main subject first; "
+    "people only seen from behind, from far away or as silhouettes, "
+    "never close-up human faces; no written text; "
+    "no corpses, wounds or extreme gore; "
     "no explanations, no quotes, no introduction."
 )
 
@@ -92,9 +102,13 @@ def _con_palabras_clave(emocion, escena):
 
 def _pedir_a_la_ia(emocion, nivel):
     """Le pide el prompt al modelo de lenguaje a través de Ollama."""
+    # Se eligen al azar el tipo de escena y el estilo: así cada imagen es
+    # distinta (un animal, unos objetos, una escena surrealista, un paisaje...).
     mensaje = (
         f"Emotion: {EMOCIONES_EN[emocion]}. "
         f"Intensity: {INTENSIDAD_EN[nivel]}. "
+        f"Type of scene: {random.choice(TIPOS_DE_ESCENA)}. "
+        f"Art style: {random.choice(ESTILOS_ARTISTICOS)}. "
         f"Visual cues: {PISTAS_VISUALES[emocion]}."
     )
 
@@ -138,7 +152,7 @@ def _prompt_de_reserva(emocion, nivel):
     """Prompt preparado de antemano, para cuando la IA de texto no responde."""
     return (
         f"{ESCENAS_RESERVA[emocion]}, {INTENSIDAD_EN[nivel]} intensity, "
-        "highly detailed, cinematic lighting"
+        f"{random.choice(ESTILOS_ARTISTICOS)}, highly detailed"
     )
 
 
