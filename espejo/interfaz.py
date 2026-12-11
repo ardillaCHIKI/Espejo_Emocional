@@ -31,6 +31,7 @@ import streamlit as st
 from espejo import config
 from espejo.camara import Camara, CamaraError, bgr_a_rgb
 from espejo.detector_emociones import SuavizadorEmociones, detectar_emocion
+from espejo.generador_imagen import claves_configuradas
 from espejo.orquestador import anadir_imagen, de_fotos_a_prompt, preparar
 from espejo.visualizacion import dibujar_resultado
 
@@ -38,10 +39,11 @@ from espejo.visualizacion import dibujar_resultado
 PAUSA_VIDEO = 0.03
 
 
-@st.cache_resource(show_spinner="Cargando los modelos de IA (la primera vez tarda un rato)...")
+@st.cache_resource(show_spinner="Cargando el modelo de emociones (la primera vez tarda un rato)...")
 def cargar_modelos():
     """
-    Carga los modelos de emociones y de imágenes UNA sola vez.
+    Carga el modelo de emociones UNA sola vez (la IA de imágenes, FLUX,
+    está en internet y no hay que cargarla).
 
     Streamlit vuelve a ejecutar el script cada vez que se pulsa un botón;
     @st.cache_resource hace que esta función solo se ejecute la primera vez.
@@ -59,6 +61,10 @@ def mostrar_app():
 
     cargar_modelos()
     iniciar_sesion()
+
+    if not claves_configuradas():
+        st.warning("Faltan las claves de Cloudflare en el fichero .env: "
+                   "no se podrán generar imágenes (mira .env.ejemplo).")
 
     columna_camara, columna_imagen = st.columns(2, gap="large")
 
@@ -156,39 +162,65 @@ def recoger_trabajo_terminado():
 # Bucle de la cámara en directo
 # ---------------------------------------------------------------------------
 
+@st.cache_resource(show_spinner="Encendiendo la cámara...")
+def obtener_camara():
+    """
+    Enciende la cámara UNA sola vez y la comparte entre todas las ejecuciones
+    del script.
+
+    Por qué: cada vez que se pulsa un botón, Streamlit vuelve a ejecutar el
+    script. Si en cada ejecución se apagara y se encendiera la cámara, podría
+    pasar que una ejecución la estuviera encendiendo mientras la anterior aún
+    la apagaba, y dos hilos tocando la cámara a la vez cierran el programa.
+    Así la cámara se queda encendida mientras la aplicación esté abierta.
+
+    El candado ("bloqueo") hace que nunca la lean dos hilos a la vez.
+    """
+    camara = Camara()
+    camara.abrir()
+    return {"camara": camara, "bloqueo": threading.Lock()}
+
+
+def leer_camara_compartida(compartida):
+    """Lee una imagen de la cámara compartida, de una en una (con el candado)."""
+    with compartida["bloqueo"]:
+        return compartida["camara"].leer_fotograma()
+
+
 def bucle_camara(marco_camara, zona_imagen):
     """
     Lee la cámara continuamente y actualiza la página.
-    Cuando se pulsa un botón, Streamlit interrumpe este bucle (y la cámara se
-    cierra sola gracias al "with"); al volver a ejecutarse el script, empieza otra vez.
+    Cuando se pulsa un botón, Streamlit interrumpe este bucle y vuelve a
+    ejecutar el script; el bucle nuevo sigue usando la misma cámara, que
+    nunca se apaga ni se vuelve a encender.
     """
     sesion = st.session_state
     estado_mostrado = None  # para repintar la zona de la imagen solo si cambia
 
     try:
-        with Camara() as camara:
-            ultimo_guardado = 0.0
-            while True:
-                fotograma = cv2.flip(camara.leer_fotograma(), 1)  # efecto espejo
+        compartida = obtener_camara()
+        ultimo_guardado = 0.0
+        while True:
+            fotograma = cv2.flip(leer_camara_compartida(compartida), 1)  # efecto espejo
 
-                # Se guarda una copia limpia (sin dibujos) cada cierto tiempo:
-                # son las fotos que se usarán al pulsar el botón.
-                ahora = time.monotonic()
-                if ahora - ultimo_guardado >= config.PAUSA_ENTRE_FOTOS:
-                    sesion["ultimas_fotos"].append(fotograma.copy())
-                    ultimo_guardado = ahora
+            # Se guarda una copia limpia (sin dibujos) cada cierto tiempo:
+            # son las fotos que se usarán al pulsar el botón.
+            ahora = time.monotonic()
+            if ahora - ultimo_guardado >= config.PAUSA_ENTRE_FOTOS:
+                sesion["ultimas_fotos"].append(fotograma.copy())
+                ultimo_guardado = ahora
 
-                analizar_en_directo(fotograma)
-                dibujar_resultado(fotograma, sesion["directo"]["resultado"])
-                marco_camara.image(bgr_a_rgb(fotograma), width="stretch")
+            analizar_en_directo(fotograma)
+            dibujar_resultado(fotograma, sesion["directo"]["resultado"])
+            marco_camara.image(bgr_a_rgb(fotograma), width="stretch")
 
-                recoger_trabajo_terminado()
-                estado_actual = estado_de_la_zona()
-                if estado_actual != estado_mostrado:
-                    pintar_zona_imagen(zona_imagen)
-                    estado_mostrado = estado_actual
+            recoger_trabajo_terminado()
+            estado_actual = estado_de_la_zona()
+            if estado_actual != estado_mostrado:
+                pintar_zona_imagen(zona_imagen)
+                estado_mostrado = estado_actual
 
-                time.sleep(PAUSA_VIDEO)
+            time.sleep(PAUSA_VIDEO)
     except CamaraError as error:
         marco_camara.error(f"Problema con la cámara: {error}")
         pintar_zona_imagen(zona_imagen)
@@ -250,7 +282,7 @@ def pintar_zona_imagen(zona_imagen):
             return
 
         imagen = resultado.imagen
-        st.image(imagen.imagen, caption=f"Creada por la IA en {imagen.segundos:.1f} s",
+        st.image(imagen.imagen, caption=f"Creada por FLUX en {imagen.segundos:.1f} s",
                  width="stretch")
         mostrar_emocion_y_prompt(resultado)
         if imagen.ruta:
