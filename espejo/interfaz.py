@@ -38,6 +38,48 @@ from espejo.visualizacion import dibujar_resultado
 # Pausa entre imagen e imagen del vídeo (unas 30 imágenes por segundo).
 PAUSA_VIDEO = 0.03
 
+# Emoji de cada emoción, solo para mostrarlo en la página.
+EMOJIS = {
+    "happy": "😄", "sad": "😢", "angry": "😠", "surprise": "😲",
+    "fear": "😨", "disgust": "🤢", "neutral": "😐",
+}
+
+# Estilo visual de la página (CSS): cabecera, pasos, tarjetas, botón...
+# Los colores generales (fondo oscuro, naranja...) están en .streamlit/config.toml.
+ESTILO_CSS = """
+<style>
+.block-container {padding-top: 4rem; max-width: 1300px;}
+.titulo {font-size: 2.8rem; font-weight: 800; line-height: 1.15; margin: 0;}
+.texto-degradado {
+    background: linear-gradient(90deg, #FF8A5B, #F2C14E 50%, #7B93FF);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.subtitulo {color: #C9CBE0; font-size: 1.15rem; margin: .4rem 0 0 0;}
+.pasos {display: flex; gap: .6rem; flex-wrap: wrap; margin: 1rem 0 1.6rem 0;}
+.paso {
+    background: #1F2240; border: 1px solid #2B2E4F; border-radius: 999px;
+    padding: .35rem 1rem; color: #F6F3EE; font-size: .95rem;
+}
+.paso b {color: #FF8A5B;}
+.cabecera-columna {font-size: 1.25rem; font-weight: 700; margin: 0 0 .6rem 0;}
+[data-testid="stImage"] img {border-radius: 14px;}
+.chip {
+    display: inline-block; background: #2B2E4F; border-radius: 999px;
+    padding: .4rem 1rem; font-weight: 600; margin: .5rem 0;
+}
+.chip-grande {font-size: 1.3rem; padding: .5rem 1.2rem; background: #FF8A5B; color: #14162B;}
+.hueco-imagen {
+    border: 2px dashed #2B2E4F; border-radius: 16px; padding: 5rem 1.5rem;
+    text-align: center; color: #8E92B0;
+}
+.hueco-imagen .icono {font-size: 3.5rem; margin-bottom: .6rem;}
+.paso-progreso {font-size: 1.05rem; margin: .35rem 0;}
+.pie {color: #8E92B0; font-size: .85rem; text-align: center; margin-top: 1.5rem;}
+.stButton button {padding: .8rem; border-radius: 12px;}
+.stButton button p {font-size: 1.2rem; font-weight: 700;}
+</style>
+"""
+
 
 @st.cache_resource(show_spinner="Cargando el modelo de emociones (la primera vez tarda un rato)...")
 def cargar_modelos():
@@ -55,9 +97,8 @@ def cargar_modelos():
 def mostrar_app():
     """Dibuja la página completa y mantiene la cámara en directo. La llama main.py."""
     st.set_page_config(page_title="Espejo Emocional", page_icon="🪞", layout="wide")
-    st.title("🪞 Espejo Emocional Generativo")
-    st.write("Expresa una emoción delante de la cámara y pulsa el botón: "
-             "la IA creará una imagen única que la represente.")
+    st.markdown(ESTILO_CSS, unsafe_allow_html=True)
+    mostrar_cabecera()
 
     cargar_modelos()
     iniciar_sesion()
@@ -69,18 +110,44 @@ def mostrar_app():
     columna_camara, columna_imagen = st.columns(2, gap="large")
 
     with columna_camara:
-        st.subheader("📷 Cámara en directo")
-        marco_camara = st.empty()  # hueco que se irá rellenando con cada imagen
-        pulsado = st.button("📸 Capturar emoción", type="primary", width="stretch")
+        with st.container(border=True):
+            st.markdown('<p class="cabecera-columna">📷 Cámara en directo</p>',
+                        unsafe_allow_html=True)
+            marco_camara = st.empty()   # hueco que se irá rellenando con cada imagen
+            pulsado = st.button("📸 Capturar emoción", type="primary", width="stretch")
 
     with columna_imagen:
-        st.subheader("🎨 Imagen generada")
-        zona_imagen = st.empty()   # hueco para la imagen, la emoción y el prompt
+        with st.container(border=True):
+            st.markdown('<p class="cabecera-columna">🎨 Imagen generada</p>',
+                        unsafe_allow_html=True)
+            zona_imagen = st.empty()    # hueco para la imagen, la emoción y el prompt
+
+    st.markdown(
+        '<p class="pie">🔒 Las fotos de la cámara se analizan en tu ordenador y no se '
+        'guardan. A la IA de imágenes solo se le envía el texto del prompt.</p>',
+        unsafe_allow_html=True,
+    )
 
     if pulsado:
         empezar_generacion()
 
     bucle_camara(marco_camara, zona_imagen)
+
+
+def mostrar_cabecera():
+    """Título, subtítulo y los tres pasos para usar la aplicación."""
+    st.markdown(
+        """
+        <div class="titulo">🪞 <span class="texto-degradado">Espejo Emocional Generativo</span></div>
+        <div class="subtitulo">Tu cara decide qué imagen crea la IA.</div>
+        <div class="pasos">
+            <span class="paso"><b>1</b> · Expresa una emoción</span>
+            <span class="paso"><b>2</b> · Pulsa «Capturar emoción»</span>
+            <span class="paso"><b>3</b> · La IA crea una imagen única</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -267,7 +334,7 @@ def pintar_zona_imagen(zona_imagen):
 
     with zona_imagen.container():
         if trabajo is not None:
-            st.info(f"⏳ {trabajo['fase']}")
+            mostrar_progreso(trabajo)
             if trabajo["resultado"] is not None:
                 mostrar_emocion_y_prompt(trabajo["resultado"])
             return
@@ -277,8 +344,12 @@ def pintar_zona_imagen(zona_imagen):
 
         resultado = sesion["resultado"]
         if resultado is None:
-            st.info("Aquí aparecerá la imagen generada. "
-                    "Pon una emoción y pulsa «Capturar emoción».")
+            st.markdown(
+                '<div class="hueco-imagen"><div class="icono">🖼️</div>'
+                'Aquí aparecerá la imagen generada.<br>'
+                'Pon una emoción y pulsa «Capturar emoción».</div>',
+                unsafe_allow_html=True,
+            )
             return
 
         imagen = resultado.imagen
@@ -286,16 +357,32 @@ def pintar_zona_imagen(zona_imagen):
                  width="stretch")
         mostrar_emocion_y_prompt(resultado)
         if imagen.ruta:
-            st.caption(f"Guardada en {imagen.ruta}")
+            st.caption(f"💾 Guardada en {imagen.ruta}")
+
+
+def mostrar_progreso(trabajo):
+    """Los dos pasos de la generación, marcando cuál está hecho y cuál en marcha."""
+    emocion_lista = trabajo["resultado"] is not None
+    paso_1 = ("✅ Emoción reconocida y prompt escrito" if emocion_lista
+              else "⏳ Reconociendo la emoción y escribiendo el prompt...")
+    paso_2 = ("⏳ Generando la imagen con FLUX (puede tardar unos segundos)..."
+              if emocion_lista else "⚪ Generar la imagen con FLUX")
+    st.markdown(f'<p class="paso-progreso">{paso_1}</p>'
+                f'<p class="paso-progreso">{paso_2}</p>', unsafe_allow_html=True)
 
 
 def mostrar_emocion_y_prompt(resultado):
     """La emoción detectada y el prompt que ha escrito la IA de texto."""
     emocion = resultado.emocion
-    st.markdown(f"**Emoción detectada:** {emocion.emocion_es} · "
-                f"{emocion.intensidad:.0f} % ({emocion.nivel})")
-    st.markdown("**Prompt:**")
-    st.caption(resultado.prompt.texto)
+    st.markdown(
+        f'<span class="chip chip-grande">{EMOJIS.get(emocion.emocion, "")} '
+        f'{emocion.emocion_es.capitalize()} · {emocion.nivel}</span>',
+        unsafe_allow_html=True,
+    )
+    st.progress(min(int(emocion.intensidad), 100),
+                text=f"Intensidad: {emocion.intensidad:.0f} %")
+    with st.expander("📝 Ver el prompt que ha escrito la IA de texto"):
+        st.write(resultado.prompt.texto)
     if resultado.prompt.origen == "reserva":
         st.warning("No se ha podido usar la IA de texto (¿está Ollama abierto?), "
                    "así que se ha usado una escena de reserva.")
