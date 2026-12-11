@@ -1,44 +1,49 @@
 """
 generador_imagen.py
 -------------------
-Módulo que convierte un PROMPT en una IMAGEN nueva, usando una IA de
-imágenes (un modelo de difusión) que se ejecuta en el propio ordenador.
+Módulo que convierte un PROMPT en una IMAGEN nueva, usando la IA de imágenes
+FLUX.1 [schnell], de Black Forest Labs: un modelo muy grande y avanzado
+(12.000 millones de parámetros) que entiende prompts largos y crea escenas
+complejas y detalladas, a 1024 x 1024 píxeles.
 
-Usa la librería diffusers (de Hugging Face) con el modelo SD-Turbo, una
-versión rápida de Stable Diffusion que genera la imagen en un solo paso.
+FLUX es demasiado grande para un ordenador sin tarjeta gráfica potente, así
+que no se ejecuta en local: se usa por internet a través de Cloudflare
+Workers AI, que tiene un uso gratuito diario. Solo se envía el PROMPT
+(texto); las fotos de la cámara nunca salen del ordenador.
 
-Cómo funciona un modelo de difusión, en resumen: empieza con una imagen de
-puro ruido (como la "nieve" de una tele antigua) y, guiado por el texto del
-prompt, va quitando ese ruido hasta que aparece una imagen que encaja con
-el texto. Como el ruido del principio es aleatorio, cada imagen es única,
-aunque el prompt sea el mismo.
+Cómo funciona un modelo de difusión como FLUX, en resumen: empieza con una
+imagen de puro ruido (como la "nieve" de una tele antigua) y, guiado por el
+prompt, va quitando ese ruido hasta que aparece una imagen que encaja con el
+texto. Como el ruido del principio es aleatorio, cada imagen es única.
 
-La primera vez se descarga el modelo de internet (unos pocos GB) y se guarda
-en la caché de Hugging Face; las siguientes veces se carga desde el disco.
+Las claves de Cloudflare NO se escriben en el código: se leen del fichero
+.env, que está en el .gitignore y no se sube a GitHub.
 
 Prueba sin cámara (desde la carpeta raíz del proyecto):
     python -m espejo.generador_imagen
 """
 
+import base64
+import io
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
-import torch
-from diffusers import AutoPipelineForText2Image
-from diffusers.utils import logging as registro_diffusers
-from transformers.utils import logging as registro_transformers
+import requests
+from dotenv import load_dotenv
+from PIL import Image
 
 from espejo import config
 
-# Oculta los avisos técnicos de diffusers y transformers en la terminal
-# (solo se mostrarán los errores de verdad).
-registro_diffusers.set_verbosity_error()
-registro_transformers.set_verbosity_error()
+# Lee las claves del fichero .env y las deja como variables de entorno.
+load_dotenv()
 
-# El modelo tarda en cargarse, así que se carga una sola vez y se guarda aquí
-# para reutilizarlo en todas las imágenes (None = todavía no se ha cargado).
-_modelo = None
+URL_CLOUDFLARE = "https://api.cloudflare.com/client/v4/accounts/{cuenta}/ai/run/{modelo}"
+
+
+class ErrorImagen(Exception):
+    """Error propio para cuando no se puede generar la imagen."""
 
 
 @dataclass
@@ -51,64 +56,51 @@ class ImagenGenerada:
     ruta: str = ""      # dónde se ha guardado ("" si no se guarda)
 
 
-def elegir_dispositivo():
-    """Decide si se usa la tarjeta gráfica ("cuda") o el procesador ("cpu")."""
-    if config.DISPOSITIVO_IMAGEN == "auto":
-        return "cuda" if torch.cuda.is_available() else "cpu"
-    return config.DISPOSITIVO_IMAGEN
-
-
-def cargar_modelo():
-    """
-    Carga el modelo de imágenes en memoria (solo la primera vez).
-    Llamándola al arrancar la aplicación, la espera ocurre al principio.
-    """
-    global _modelo
-    if _modelo is not None:
-        return _modelo
-
-    dispositivo = elegir_dispositivo()
-
-    if dispositivo == "cuda":
-        # En la tarjeta gráfica se usan números de media precisión (float16):
-        # ocupan la mitad de memoria y el resultado es prácticamente igual.
-        modelo = AutoPipelineForText2Image.from_pretrained(
-            config.MODELO_IMAGEN, torch_dtype=torch.float16, variant="fp16"
-        )
-        # Solo sube a la tarjeta gráfica la parte del modelo que está usando
-        # en cada momento. Gasta mucha menos memoria de la gráfica.
-        modelo.enable_model_cpu_offload()
-    else:
-        # El procesador trabaja mejor con precisión normal (float32).
-        modelo = AutoPipelineForText2Image.from_pretrained(
-            config.MODELO_IMAGEN, torch_dtype=torch.float32, variant="fp16"
-        )
-        modelo = modelo.to("cpu")
-
-    modelo.set_progress_bar_config(disable=True)  # sin barra de progreso en la terminal
-    _modelo = modelo
-    return _modelo
+def claves_configuradas():
+    """True si el fichero .env tiene las dos claves de Cloudflare."""
+    return bool(os.getenv("CLOUDFLARE_ACCOUNT_ID") and os.getenv("CLOUDFLARE_API_TOKEN"))
 
 
 def generar_imagen(prompt, nombre="imagen"):
     """
     Genera una imagen nueva a partir del prompt y devuelve un ImagenGenerada.
     'nombre' se usa en el nombre del fichero si la imagen se guarda.
+    Si no se puede generar, lanza un ErrorImagen con el motivo.
     """
-    modelo = cargar_modelo()
-
     inicio = time.perf_counter()
-    imagen = modelo(
-        prompt=prompt,
-        num_inference_steps=config.PASOS_IMAGEN,
-        guidance_scale=0.0,  # SD-Turbo se entrenó sin "guía", hay que desactivarla
-        width=config.TAMANO_IMAGEN,
-        height=config.TAMANO_IMAGEN,
-    ).images[0]
+    imagen = _pedir_a_flux(prompt)
     segundos = time.perf_counter() - inicio
 
     ruta = guardar_imagen(imagen, nombre) if config.GUARDAR_IMAGENES else ""
     return ImagenGenerada(imagen=imagen, prompt=prompt, segundos=segundos, ruta=ruta)
+
+
+def _pedir_a_flux(prompt):
+    """Envía el prompt a FLUX (en Cloudflare) y devuelve la imagen recibida."""
+    if not claves_configuradas():
+        raise ErrorImagen("Faltan las claves de Cloudflare en el fichero .env.")
+
+    url = URL_CLOUDFLARE.format(cuenta=os.getenv("CLOUDFLARE_ACCOUNT_ID"),
+                                modelo=config.MODELO_FLUX)
+    cabeceras = {"Authorization": f"Bearer {os.getenv('CLOUDFLARE_API_TOKEN')}"}
+    datos_envio = {"prompt": prompt, "steps": config.PASOS_FLUX}
+
+    try:
+        respuesta = requests.post(url, headers=cabeceras, json=datos_envio,
+                                  timeout=config.TIEMPO_MAXIMO_FLUX)
+    except requests.RequestException as error:
+        raise ErrorImagen(f"No se pudo conectar con Cloudflare: {error}") from error
+
+    if respuesta.status_code != 200:
+        raise ErrorImagen(f"Cloudflare ha respondido con el error {respuesta.status_code}: "
+                          f"{respuesta.text[:200]}")
+
+    # La imagen llega como texto en Base64 (una forma de enviar bytes como texto).
+    imagen_base64 = respuesta.json().get("result", {}).get("image")
+    if not imagen_base64:
+        raise ErrorImagen("Cloudflare no ha devuelto ninguna imagen.")
+
+    return Image.open(io.BytesIO(base64.b64decode(imagen_base64))).convert("RGB")
 
 
 def guardar_imagen(imagen, nombre):
@@ -127,19 +119,22 @@ def guardar_imagen(imagen, nombre):
 # ---------------------------------------------------------------------------
 if __name__ == "__main__":
     PROMPT_DE_PRUEBA = (
-        "a sunlit field of wildflowers at golden hour, warm vibrant colors, "
-        "soft clouds, highly detailed, cinematic lighting"
+        "joyful, cheerful, bright, a golden retriever leaping through a storm of "
+        "colorful confetti at a garden birthday party, balloons tied to a wooden "
+        "fence, a cake with lit candles on a table, warm afternoon sunlight, "
+        "cinematic photograph, highly detailed"
     )
 
-    print(f"Dispositivo: {elegir_dispositivo()}")
-    print(f"Cargando el modelo '{config.MODELO_IMAGEN}' "
-          "(la primera vez lo descarga y tarda)...")
-    cargar_modelo()
+    print(f"Claves de Cloudflare configuradas: {'sí' if claves_configuradas() else 'NO'}")
+    print("Generando la imagen con FLUX...")
 
-    print("Generando la imagen...")
-    resultado = generar_imagen(PROMPT_DE_PRUEBA, nombre="prueba")
-
-    print(f"Imagen generada en {resultado.segundos:.1f} segundos.")
-    if resultado.ruta:
-        print(f"Guardada en: {resultado.ruta}")
-    resultado.imagen.show()  # la abre con el visor de imágenes del sistema
+    try:
+        resultado = generar_imagen(PROMPT_DE_PRUEBA, nombre="prueba")
+    except ErrorImagen as error:
+        print(f"Error: {error}")
+    else:
+        print(f"Imagen generada en {resultado.segundos:.1f} s "
+              f"({resultado.imagen.size[0]} x {resultado.imagen.size[1]} píxeles).")
+        if resultado.ruta:
+            print(f"Guardada en: {resultado.ruta}")
+        resultado.imagen.show()  # la abre con el visor de imágenes del sistema

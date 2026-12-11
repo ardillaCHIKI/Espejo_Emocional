@@ -64,36 +64,73 @@ PALABRAS_CLAVE = {
 # Pistas visuales que se le dan a la IA de texto para cada emoción, para que
 # la escena que invente transmita de verdad esa emoción (y no otra parecida:
 # por ejemplo, que "enfadado" no salga como una escena de miedo).
-# Incluyen personas, animales, objetos y acciones, no solo paisajes.
+# Incluyen animales, objetos y acciones, no solo paisajes.
+# Solo las emociones de EMOCIONES_CON_PERSONAS tienen pistas con personas.
 PISTAS_VISUALES = {
-    "happy": ("friends celebrating with confetti, a dog joyfully leaping, colorful balloons, "
-              "dancing, warm sunlight, vivid warm colors, playful motion"),
-    "sad": ("a lone person with an umbrella seen from behind, a wilted flower, an empty swing, "
-            "raindrops on a window, dim light, cold blue and grey tones"),
+    "happy": ("a dog joyfully leaping through confetti, colorful balloons floating, "
+              "a birthday cake with candles, bright flowers, warm sunlight, vivid warm colors"),
+    "sad": ("an empty swing in the rain, a wilted flower, raindrops on a window, "
+            "an abandoned teddy bear, a lonely bench, dim light, cold blue and grey tones"),
     # El enfado se nota en algo que ATACA o DESTROZA, no en un paisaje oscuro
     # (eso transmite miedo). Por eso las pistas son acción y agresividad.
-    "angry": ("a snarling wolf or charging bull with bared teeth, a fist smashing a table, "
-              "plates and glass shattering, explosions and raging flames, intense red and "
-              "black, harsh contrast, chaotic motion"),
+    "angry": ("a snarling wolf or charging bull with bared teeth, a clenched fist smashing "
+              "a table, plates and glass shattering, explosions and raging flames, intense "
+              "red and black, harsh contrast, chaotic motion"),
     "surprise": ("a gift box bursting open with magical light, a startled cat jumping back, "
                  "fireworks, an unexpected giant creature, sparkles, wide dramatic angle"),
-    "fear": ("a shadowy figure in a dark doorway, glowing eyes in the darkness, an old toy "
-             "in an abandoned room, thick fog, long shadows, cold moonlight"),
+    "fear": ("glowing eyes in the darkness, a creaking door opening onto a dark corridor, "
+             "an old toy in an abandoned room, thick fog, long shadows, cold moonlight"),
     "disgust": ("rotting food and decaying raw meat, maggots and flies, a fridge full of mold, "
-                "an overflowing grimy sink, cockroaches, oozing slime, sickly green and brown tones"),
-    "neutral": ("a cup of tea on a wooden table, a person reading by a window seen from behind, "
-                "a sleeping cat, soft daylight, balanced muted colors, simple composition"),
+                "a hand pulling back from a slimy moldy sandwich, an overflowing grimy sink, "
+                "cockroaches, oozing slime, sickly green and brown tones"),
+    "neutral": ("a cup of tea on a wooden table, an open book by a window, a sleeping cat, "
+                "soft daylight, balanced muted colors, simple composition"),
 }
 
 # Tipos de escena: en cada imagen se elige uno al azar y la IA de texto tiene
 # que usarlo. Así las imágenes no son siempre paisajes y hay mucha variedad.
 TIPOS_DE_ESCENA = [
     "an animal doing something that shows the emotion",
-    "a person or people seen from behind or as silhouettes, in a situation that shows the emotion",
+    "a close-up of a meaningful object or detail",
     "everyday objects that tell a small story",
     "a surreal, symbolic or dreamlike composition",
     "a place or landscape",
 ]
+
+# ---------------------------------------------------------------------------
+# Personas en las imágenes
+# ---------------------------------------------------------------------------
+
+# Emociones en las que se ADMITEN personas "a medias" (manos, siluetas o de
+# espaldas, nunca caras de cerca), porque a veces ayudan a transmitirlas:
+# un puño golpeando una mesa (enfado) o una mano que se aparta de algo
+# podrido (asco). En el resto de emociones las imágenes no llevan personas.
+EMOCIONES_CON_PERSONAS = {"angry", "disgust"}
+
+# Tipo de escena extra que solo se usa en las emociones de arriba.
+TIPO_ESCENA_CON_PERSONAS = (
+    "a person only partially shown (hands, a silhouette or seen from behind) "
+    "reacting with the emotion"
+)
+
+# Norma sobre personas que recibe la IA de texto en cada caso.
+NORMA_PERSONAS_PARCIALES = (
+    "people are allowed only if they help to show the emotion, and only partially "
+    "(hands, silhouettes or seen from behind), never close-up faces"
+)
+NORMA_SIN_PERSONAS = (
+    "do NOT include or mention people, human figures, silhouettes, hands or faces; "
+    "use animals, objects and places instead"
+)
+
+# Palabras que indican que hay personas en un prompt. En las emociones que no
+# admiten personas, si la IA escribe alguna, el prompt se descarta.
+PALABRAS_PERSONAS = {
+    "person", "people", "man", "men", "woman", "women", "girl", "girls", "boy",
+    "boys", "child", "children", "kid", "kids", "baby", "friends", "crowd",
+    "human", "humans", "figure", "silhouette", "silhouettes", "lady", "couple",
+    "family", "dancer", "dancers", "hand", "hands", "fist", "face", "faces",
+}
 
 # Estilos artísticos: también se elige uno al azar en cada imagen.
 ESTILOS_ARTISTICOS = [
@@ -115,10 +152,10 @@ INTENSIDAD_EN = {
 # disponible (por ejemplo, si Ollama no está abierto).
 ESCENAS_RESERVA = {
     "happy": "a golden retriever joyfully leaping through colorful confetti at a birthday party",
-    "sad": "a lonely person with an umbrella seen from behind on an empty rainy street",
+    "sad": "an empty swing moving in the rain in a lonely park, a wilted flower on the ground",
     "angry": "a snarling black wolf with bared teeth, raging flames, shattered glass flying",
     "surprise": "a gift box bursting open with magical light and sparkles, a startled cat",
-    "fear": "a shadowy figure standing in the dark doorway of an abandoned house",
+    "fear": "glowing eyes behind a half-open door at the end of a dark corridor",
     "disgust": "rotting raw meat covered in maggots and flies, oozing slime, moldy grimy kitchen",
     "neutral": "a cup of tea on a wooden table by a window, a sleeping cat, soft daylight",
 }

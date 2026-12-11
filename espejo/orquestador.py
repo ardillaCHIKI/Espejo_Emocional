@@ -26,7 +26,6 @@ from espejo.detector_emociones import (
 )
 from espejo.detector_emociones import cargar_modelo as cargar_modelo_emociones
 from espejo.generador_imagen import ImagenGenerada, generar_imagen
-from espejo.generador_imagen import cargar_modelo as cargar_modelo_imagenes
 from espejo.generador_prompt import PromptGenerado, generar_prompt
 
 
@@ -39,15 +38,13 @@ class ResultadoEspejo:
     imagen: ImagenGenerada = None       # la imagen creada (None si aún no se ha generado)
 
 
-def preparar(con_imagenes=True):
+def preparar():
     """
-    Carga los modelos al arrancar la aplicación, para que la espera de la
-    primera vez no ocurra al hacer la primera foto.
-    Con con_imagenes=False solo carga el de emociones (más rápido).
+    Carga el modelo de emociones al arrancar la aplicación, para que la
+    espera de la primera vez no ocurra al hacer la primera foto.
+    La IA de imágenes (FLUX) no hay que cargarla: está en internet.
     """
     cargar_modelo_emociones()
-    if con_imagenes:
-        cargar_modelo_imagenes()
 
 
 def de_fotos_a_prompt(fotos):
@@ -115,13 +112,22 @@ if __name__ == "__main__":
     from espejo import config
     from espejo.camara import Camara, CamaraError
     from espejo.detector_emociones import SuavizadorEmociones, detectar_emocion
-    from espejo.visualizacion import dibujar_estado, dibujar_resultado, pil_a_opencv
+    from espejo.generador_imagen import ErrorImagen, claves_configuradas
+    from espejo.visualizacion import (
+        ajustar_a_tamano,
+        dibujar_estado,
+        dibujar_resultado,
+        pil_a_opencv,
+    )
 
     TECLA_ESPACIO = 32
     TECLA_ESC = 27
 
-    print("Cargando los modelos (emociones e imágenes)...")
+    print("Cargando el modelo de emociones...")
     preparar()
+    if not claves_configuradas():
+        print("Aviso: faltan las claves de Cloudflare en el fichero .env; "
+              "no se podrán generar imágenes.")
     print("Listo. En la ventana: ESPACIO = generar imagen, Q o ESC = salir.")
 
     suavizador = SuavizadorEmociones()
@@ -160,7 +166,13 @@ if __name__ == "__main__":
             print(f"Aviso: {resultado.prompt.aviso}")
 
         estado["mensaje"] = "Generando imagen..."
-        anadir_imagen(resultado)
+        try:
+            anadir_imagen(resultado)
+        except ErrorImagen as error:
+            print(f"No se ha podido generar la imagen: {error}")
+            estado["mensaje"] = "Error al generar la imagen (mira la terminal)"
+            estado["generando"] = False
+            return
         print(f"Imagen generada en {resultado.imagen.segundos:.1f} s"
               + (f" -> {resultado.imagen.ruta}" if resultado.imagen.ruta else ""))
 
@@ -197,7 +209,10 @@ if __name__ == "__main__":
 
                 # Si hay una imagen nueva, se muestra en una segunda ventana.
                 if estado["imagen_nueva"] is not None:
-                    cv2.imshow("Espejo Emocional - imagen generada", estado["imagen_nueva"])
+                    # Se muestra con el mismo tamaño que la ventana de la cámara.
+                    alto, ancho = fotograma.shape[:2]
+                    cv2.imshow("Espejo Emocional - imagen generada",
+                               ajustar_a_tamano(estado["imagen_nueva"], ancho, alto))
                     estado["imagen_nueva"] = None
 
                 tecla = cv2.waitKey(1) & 0xFF

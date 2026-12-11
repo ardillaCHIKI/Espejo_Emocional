@@ -58,33 +58,32 @@ MODELO_TEXTO = "llama3.2:3b"
 # 1 = escenas muy variadas. Con 0.9 cada foto da una escena distinta.
 TEMPERATURA_TEXTO = 0.9
 
-# Longitud máxima del texto que escribe la IA, en palabras.
-# El modelo de imágenes solo lee los primeros 77 "tokens" (trozos de palabra,
-# las comas también cuentan) y corta el resto. 35 palabras + las palabras
-# clave del principio quedan por debajo de ese límite.
-MAX_PALABRAS_PROMPT = 35
+# Longitud del texto que escribe la IA de texto, en palabras:
+# (mínimo, máximo) que se le piden, y el corte de seguridad por si se pasa.
+# FLUX entiende textos largos, así que se le pueden dar escenas detalladas.
+PALABRAS_PROMPT = (40, 60)
+MAX_PALABRAS_PROMPT = 70
+
+# En las emociones que no admiten personas (todas menos enfadado y asqueado,
+# ver emociones.py), si la IA de texto escribe un prompt con personas se le
+# pide otro; este es el número máximo de intentos antes de usar la reserva.
+INTENTOS_SIN_PERSONAS = 3
 
 
 # ---------------------------------------------------------------------------
-# IA de imágenes (diffusers)
+# IA de imágenes: FLUX por internet (generador_imagen.py)
 # ---------------------------------------------------------------------------
 
-# Modelo que convierte el prompt en una imagen. SD-Turbo es una versión
-# "destilada" (simplificada) de Stable Diffusion: genera la imagen en 1 solo
-# paso, así que es mucho más rápido y ligero que el Stable Diffusion normal.
-MODELO_IMAGEN = "stabilityai/sd-turbo"
+# Modelo de Cloudflare Workers AI que se usa.
+# Necesita las claves de Cloudflare en el fichero .env (ver .env.ejemplo).
+MODELO_FLUX = "@cf/black-forest-labs/flux-1-schnell"
 
-# Pasos de generación: 1 es lo más rápido; con 2-4 sale algo más detallada.
-PASOS_IMAGEN = 1
+# Pasos de generación (de 1 a 8). Con 4 ya sale con mucho detalle;
+# más pasos = algo más de calidad, pero tarda más y gasta más uso gratuito.
+PASOS_FLUX = 4
 
-# Tamaño de la imagen en píxeles (SD-Turbo está pensado para 512 x 512).
-TAMANO_IMAGEN = 512
-
-# Dónde se genera la imagen:
-# - "auto": usa la tarjeta gráfica NVIDIA si la hay y, si no, el procesador.
-# - "cpu": usa siempre el procesador (más lento, pero funciona en cualquier
-#   ordenador y no depende de la memoria de la tarjeta gráfica).
-DISPOSITIVO_IMAGEN = "auto"
+# Segundos máximos de espera a la respuesta de Cloudflare.
+TIEMPO_MAXIMO_FLUX = 60
 
 # Las imágenes generadas se guardan en esta carpeta (está en el .gitignore).
 # Solo se guardan las imágenes creadas por la IA, nunca las fotos de la cámara.

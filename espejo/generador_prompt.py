@@ -13,8 +13,15 @@ Todas las emociones generan prompt, también "neutral", que se interpreta
 como calma y equilibrio.
 
 Para que las imágenes sean variadas (no siempre paisajes), en cada petición
-se elige al azar un TIPO DE ESCENA (un animal, personas de espaldas, objetos,
-algo surrealista o un paisaje) y un ESTILO ARTÍSTICO (fotografía, óleo...).
+se elige al azar un TIPO DE ESCENA (un animal, un objeto, algo surrealista,
+un paisaje...) y un ESTILO ARTÍSTICO (fotografía, óleo...).
+
+Personas en las imágenes:
+  - En "enfadado" y "asqueado" se admiten a medias (manos, siluetas o de
+    espaldas, nunca caras de cerca), porque a veces ayudan a transmitirlas.
+  - En el resto de emociones no se incluyen: la IA de texto tiene prohibido
+    ponerlas y, si aun así escribe alguna, un filtro descarta el prompt y
+    pide otro.
 
 Para que la imagen transmita la emoción correcta:
   - a la IA de texto se le dan "pistas visuales" de cada emoción
@@ -31,6 +38,7 @@ Prueba sin cámara (desde la carpeta raíz del proyecto):
 """
 
 import random
+import re
 from dataclasses import dataclass
 
 import ollama
@@ -40,9 +48,14 @@ from espejo.emociones import (
     EMOCIONES_EN,
     ESCENAS_RESERVA,
     ESTILOS_ARTISTICOS,
+    EMOCIONES_CON_PERSONAS,
     INTENSIDAD_EN,
+    NORMA_PERSONAS_PARCIALES,
+    NORMA_SIN_PERSONAS,
     PALABRAS_CLAVE,
+    PALABRAS_PERSONAS,
     PISTAS_VISUALES,
+    TIPO_ESCENA_CON_PERSONAS,
     TIPOS_DE_ESCENA,
 )
 
@@ -56,9 +69,9 @@ INSTRUCCIONES = (
     "emotion, not a different one, with that intensity. Show a clear main "
     "subject doing something (an action or a small story), not just a view. "
     "Use the visual cues and end with the art style. "
-    "Rules: write in English; one single line; between 20 and 30 words; "
+    "Rules: write in English; one single line; between {minimo} and {maximo} words; "
     "comma-separated visual details, the main subject first; "
-    "people only seen from behind, from far away or as silhouettes, "
+    "follow the rule about people that the user gives you; "
     "never close-up human faces; no written text; "
     "no corpses, wounds or extreme gore; "
     "no explanations, no quotes, no introduction."
@@ -101,30 +114,55 @@ def _con_palabras_clave(emocion, escena):
 
 
 def _pedir_a_la_ia(emocion, nivel):
-    """Le pide el prompt al modelo de lenguaje a través de Ollama."""
-    # Se eligen al azar el tipo de escena y el estilo: así cada imagen es
-    # distinta (un animal, unos objetos, una escena surrealista, un paisaje...).
-    mensaje = (
-        f"Emotion: {EMOCIONES_EN[emocion]}. "
-        f"Intensity: {INTENSIDAD_EN[nivel]}. "
-        f"Type of scene: {random.choice(TIPOS_DE_ESCENA)}. "
-        f"Art style: {random.choice(ESTILOS_ARTISTICOS)}. "
-        f"Visual cues: {PISTAS_VISUALES[emocion]}."
+    """
+    Le pide el prompt al modelo de lenguaje a través de Ollama.
+
+    En las emociones que no admiten personas, si el prompt las menciona se
+    descarta y se pide otro, hasta config.INTENTOS_SIN_PERSONAS veces. Si
+    todos fallan, se lanza un error y generar_prompt() usa la escena de reserva.
+    """
+    permite_personas = emocion in EMOCIONES_CON_PERSONAS
+    tipos = TIPOS_DE_ESCENA + ([TIPO_ESCENA_CON_PERSONAS] if permite_personas else [])
+    norma = NORMA_PERSONAS_PARCIALES if permite_personas else NORMA_SIN_PERSONAS
+
+    # Longitud que se le pide a la IA de texto (ver config.py).
+    minimo, maximo = config.PALABRAS_PROMPT
+    instrucciones = INSTRUCCIONES.format(minimo=minimo, maximo=maximo)
+
+    for _ in range(config.INTENTOS_SIN_PERSONAS):
+        # Se eligen al azar el tipo de escena y el estilo: así cada imagen es
+        # distinta (un animal, unos objetos, una escena surrealista, un paisaje...).
+        mensaje = (
+            f"Emotion: {EMOCIONES_EN[emocion]}. "
+            f"Intensity: {INTENSIDAD_EN[nivel]}. "
+            f"Type of scene: {random.choice(tipos)}. "
+            f"Art style: {random.choice(ESTILOS_ARTISTICOS)}. "
+            f"Visual cues: {PISTAS_VISUALES[emocion]}. "
+            f"Rule about people: {norma}."
+        )
+
+        respuesta = ollama.chat(
+            model=config.MODELO_TEXTO,
+            messages=[
+                {"role": "system", "content": instrucciones},
+                {"role": "user", "content": mensaje},
+            ],
+            options={"temperature": config.TEMPERATURA_TEXTO},
+        )
+
+        texto = _limpiar(respuesta["message"]["content"])
+        if texto and (permite_personas or not menciona_personas(texto)):
+            return texto
+
+    raise ollama.ResponseError(
+        "La IA de texto no ha dado un prompt válido (vacío o con personas)."
     )
 
-    respuesta = ollama.chat(
-        model=config.MODELO_TEXTO,
-        messages=[
-            {"role": "system", "content": INSTRUCCIONES},
-            {"role": "user", "content": mensaje},
-        ],
-        options={"temperature": config.TEMPERATURA_TEXTO},
-    )
 
-    texto = _limpiar(respuesta["message"]["content"])
-    if not texto:
-        raise ollama.ResponseError("La IA de texto ha devuelto una respuesta vacía.")
-    return texto
+def menciona_personas(texto):
+    """Devuelve True si el texto contiene alguna palabra que indique personas."""
+    palabras = re.findall(r"[a-z]+", texto.lower())
+    return any(palabra in PALABRAS_PERSONAS for palabra in palabras)
 
 
 def _limpiar(texto):
