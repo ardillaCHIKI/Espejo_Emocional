@@ -1,0 +1,12 @@
+# Ajustes de Streamlit para la aplicación (Streamlit lee este fichero solo
+# cuando se arranca desde la carpeta raíz del proyecto con "python main.py").
+
+# Colores de la página: fondo oscuro con acentos naranjas, los mismos de la
+# presentación del proyecto.
+[theme]
+base = "dark"
+primaryColor = "#FF8A5B"
+backgroundColor = "#14162B"
+secondaryBackgroundColor = "#1F2240"
+textColor = "#F6F3EE"
+font = "sans serif"
