@@ -6,12 +6,6 @@ Aplicación que mira tu cara con la webcam, reconoce la emoción que expresas y 
 
 Proyecto final de la asignatura de Inteligencia Artificial Generativa.
 
-<!--
-Para poner una captura de la aplicación: guarda una imagen en docs/interfaz.png
-y borra estas líneas de comentario y las de abajo.
-![Interfaz del Espejo Emocional](docs/interfaz.png)
--->
-
 ---
 
 ## Qué hace
