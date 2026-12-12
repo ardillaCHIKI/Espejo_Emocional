@@ -17,12 +17,9 @@ tf-keras            # necesario para DeepFace con TensorFlow 2.16 o superior
 # --- Generación del prompt con IA de texto (generador_prompt.py) ---
 ollama              # librería de Python; el programa Ollama se instala aparte
 
-# --- Generación de imágenes (generador_imagen.py) ---
-torch               # ver README: con tarjeta NVIDIA conviene instalar la versión con CUDA
-diffusers
-transformers
-accelerate
-safetensors
+# --- Generación de imágenes con FLUX por internet (generador_imagen.py) ---
+requests            # para enviar el prompt a Cloudflare y recibir la imagen
+python-dotenv       # para leer las claves de Cloudflare del fichero .env
 
 # --- Interfaz (interfaz.py) ---
 streamlit

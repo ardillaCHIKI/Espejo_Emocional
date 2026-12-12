@@ -22,7 +22,7 @@ def arrancar_streamlit():
     sys.argv = [
         "streamlit", "run", __file__,
         # Desactiva la vigilancia de cambios en los ficheros: no hace falta
-        # y da errores con la librería torch.
+        # en la aplicación y así consume menos recursos.
         "--server.fileWatcherType", "none",
     ]
     sys.exit(streamlit_cli.main())

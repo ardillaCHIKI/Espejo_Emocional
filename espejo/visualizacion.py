@@ -52,6 +52,25 @@ def pil_a_opencv(imagen_pil):
     return cv2.cvtColor(np.array(imagen_pil), cv2.COLOR_RGB2BGR)
 
 
+def ajustar_a_tamano(imagen, ancho, alto):
+    """
+    Encaja una imagen en un rectángulo de ancho x alto SIN deformarla:
+    la reduce (o amplía) hasta que quepa y rellena lo que sobra con bandas
+    oscuras a los lados, como una película en una tele.
+    """
+    alto_original, ancho_original = imagen.shape[:2]
+    escala = min(ancho / ancho_original, alto / alto_original)
+    nuevo_ancho = int(ancho_original * escala)
+    nuevo_alto = int(alto_original * escala)
+    redimensionada = cv2.resize(imagen, (nuevo_ancho, nuevo_alto), interpolation=cv2.INTER_AREA)
+
+    lienzo = np.full((alto, ancho, 3), FONDO_ESTADO, dtype=np.uint8)
+    x = (ancho - nuevo_ancho) // 2
+    y = (alto - nuevo_alto) // 2
+    lienzo[y:y + nuevo_alto, x:x + nuevo_ancho] = redimensionada
+    return lienzo
+
+
 def dibujar_estado(imagen, texto):
     """Escribe un mensaje sobre una franja oscura en la parte de abajo."""
     alto, ancho = imagen.shape[:2]
