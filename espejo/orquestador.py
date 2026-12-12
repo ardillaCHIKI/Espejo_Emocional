@@ -21,10 +21,7 @@ Qué contiene:
     - anadir_imagen():     paso 3.
 
 Quién lo usa:
-    interfaz.py
-
-Prueba con ventanas de OpenCV, sin la web (desde la carpeta raíz del proyecto):
-    python -m espejo.orquestador
+    interfaz.py (al pulsar el botón "Capturar emoción")
 """
 
 from dataclasses import dataclass
