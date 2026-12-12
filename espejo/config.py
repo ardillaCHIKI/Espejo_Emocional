@@ -1,91 +1,95 @@
 """
-config.py
----------
-Ajustes generales del proyecto Espejo Emocional Generativo.
+config.py - AJUSTES DEL PROYECTO
+================================
 
-Todos los valores que se pueden configurar están aquí, en un único sitio,
-para no tener "números mágicos" repartidos por el resto del código.
+Qué es:
+    Todos los valores que se pueden cambiar están aquí, en un único sitio.
+    Así no hay "números mágicos" repartidos por el código: si quieres cambiar,
+    por ejemplo, el modelo de IA o la cámara, solo tocas este fichero.
+
+Qué contiene:
+    - Cámara
+    - Reconocimiento de emociones (DeepFace)
+    - IA de texto que escribe el prompt (Ollama)
+    - IA de imágenes (FLUX, por internet)
+
+Quién lo usa:
+    Todos los demás ficheros lo importan con:  from espejo import config
 """
 
-# ---------------------------------------------------------------------------
-# Cámara
-# ---------------------------------------------------------------------------
+# ===========================================================================
+# CÁMARA  (camara.py)
+# ===========================================================================
 
-# Índice de la webcam: 0 es la cámara por defecto del ordenador.
-# Si tienes varias cámaras (por ejemplo, una externa por USB), prueba con 1, 2...
+# Qué cámara usar: 0 es la del ordenador. Si hay varias, prueba con 1, 2...
 INDICE_CAMARA = 0
 
-# Resolución que se le pide a la webcam.
-# Si la cámara no la admite, OpenCV usará la más parecida que tenga.
+# Resolución que se le pide a la cámara (si no la admite, usa la más parecida).
 ANCHO_CAMARA = 640
 ALTO_CAMARA = 480
 
-# Número de imágenes que se descartan justo al abrir la cámara.
+# Imágenes que se tiran al encender la cámara: las primeras salen oscuras
+# mientras la cámara ajusta la luz.
 FOTOGRAMAS_CALENTAMIENTO = 10
 
 
-# ---------------------------------------------------------------------------
-# Reconocimiento de emociones (DeepFace)
-# ---------------------------------------------------------------------------
+# ===========================================================================
+# RECONOCIMIENTO DE EMOCIONES  (detector_emociones.py)
+# ===========================================================================
 
-# Detector que usa DeepFace para localizar la cara en la imagen.
+# Método que usa DeepFace para ENCONTRAR la cara dentro de la imagen.
 DETECTOR_CARAS = "opencv"
 
-# Seguridad mínima (de 0 a 1) para aceptar que lo detectado es una cara.
+# Seguridad mínima (de 0 a 1) para aceptar que lo encontrado es una cara.
 UMBRAL_CONFIANZA_CARA = 0.5
 
-# Porcentaje mínimo de la emoción dominante para considerar el resultado fiable.
-# Por debajo, la cara no muestra una emoción clara.
+# Porcentaje mínimo para considerar que la emoción es clara ("fiable").
+# Solo cambia el color del recuadro en el vídeo: verde si es fiable, naranja si no.
 UMBRAL_EMOCION_FIABLE = 40
 
-# Número de fotos que se analizan para hacer la media de las emociones.
+# Cuántas fotos se usan para hacer la MEDIA de las emociones.
 # Con más fotos el resultado es más estable, pero tarda más.
 FOTOS_PARA_PROMEDIAR = 5
 
-# Segundos de espera entre cada foto de la ráfaga.
+# Cada cuántos segundos se guarda una foto del vídeo para hacer esa media.
 PAUSA_ENTRE_FOTOS = 0.3
 
 
-# ---------------------------------------------------------------------------
-# IA de texto que escribe el prompt (Ollama)
-# ---------------------------------------------------------------------------
+# ===========================================================================
+# IA DE TEXTO QUE ESCRIBE EL PROMPT  (generador_prompt.py)
+# ===========================================================================
 
-# Modelo de lenguaje que usa Ollama. Hay que descargarlo antes con:
+# Modelo de lenguaje de Ollama. Hay que descargarlo antes con:
 #     ollama pull llama3.2:3b
 MODELO_TEXTO = "llama3.2:3b"
 
-# "Creatividad" de la IA de texto: 0 = escribe casi siempre lo mismo,
-# 1 = escenas muy variadas. Con 0.9 cada foto da una escena distinta.
+# "Creatividad" de la IA: 0 = escribe casi siempre lo mismo, 1 = muy variado.
 TEMPERATURA_TEXTO = 0.9
 
-# Longitud del texto que escribe la IA de texto, en palabras:
-# (mínimo, máximo) que se le piden, y el corte de seguridad por si se pasa.
-# FLUX entiende textos largos, así que se le pueden dar escenas detalladas.
+# Cuántas palabras se le piden a la IA (mínimo, máximo)...
 PALABRAS_PROMPT = (40, 60)
+# ...y el corte de seguridad, por si escribe de más.
 MAX_PALABRAS_PROMPT = 70
 
-# En las emociones que no admiten personas (todas menos enfadado y asqueado,
-# ver emociones.py), si la IA de texto escribe un prompt con personas se le
-# pide otro; este es el número máximo de intentos antes de usar la reserva.
+# Si en una emoción sin personas la IA escribe personas, se le pide otro
+# prompt. Este es el número máximo de intentos antes de usar el de reserva.
 INTENTOS_SIN_PERSONAS = 3
 
 
-# ---------------------------------------------------------------------------
-# IA de imágenes: FLUX por internet (generador_imagen.py)
-# ---------------------------------------------------------------------------
+# ===========================================================================
+# IA DE IMÁGENES: FLUX por internet  (generador_imagen.py)
+# ===========================================================================
 
-# Modelo de Cloudflare Workers AI que se usa.
-# Necesita las claves de Cloudflare en el fichero .env (ver .env.ejemplo).
+# Modelo de Cloudflare Workers AI. Necesita las claves del fichero .env.
 MODELO_FLUX = "@cf/black-forest-labs/flux-1-schnell"
 
-# Pasos de generación (de 1 a 8). Con 4 ya sale con mucho detalle;
-# más pasos = algo más de calidad, pero tarda más y gasta más uso gratuito.
+# Pasos de generación (de 1 a 8). Más pasos = más calidad, pero más lento.
 PASOS_FLUX = 4
 
 # Segundos máximos de espera a la respuesta de Cloudflare.
 TIEMPO_MAXIMO_FLUX = 60
 
-# Las imágenes generadas se guardan en esta carpeta (está en el .gitignore).
-# Solo se guardan las imágenes creadas por la IA, nunca las fotos de la cámara.
+# Si se guardan las imágenes generadas, y en qué carpeta.
+# Solo se guardan las imágenes de la IA, NUNCA las fotos de la cámara.
 GUARDAR_IMAGENES = True
 CARPETA_SALIDAS = "salidas"

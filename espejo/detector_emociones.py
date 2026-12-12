@@ -1,26 +1,34 @@
 """
-detector_emociones.py
----------------------
-Módulo encargado de reconocer la emoción de una cara usando DeepFace.
+detector_emociones.py - IA 1: RECONOCER LA EMOCIÓN DE LA CARA
+=============================================================
 
-Recibe una imagen (la foto de la cámara) y devuelve:
-- la emoción dominante (por ejemplo, "feliz"),
-- su intensidad (por ejemplo, 95 %),
-- dónde está la cara en la imagen.
+Qué hace:
+    Recibe una foto de la cámara y dice qué emoción muestra la cara,
+    con qué intensidad y dónde está la cara en la foto.
 
-DeepFace es una librería con modelos de IA ya entrenados para analizar caras.
-Trabaja en dos pasos:
-  1. Un DETECTOR localiza la cara en la imagen (el que se elige en
-     config.DETECTOR_CARAS).
-  2. Un CLASIFICADOR mira esa cara y da un porcentaje a cada una de las
-     7 emociones. La emoción elegida es la de mayor porcentaje, también
-     cuando es "neutral": todas las emociones generan prompt.
+Cómo funciona:
+    Usa DeepFace, una librería con modelos de IA ya entrenados. Trabaja en
+    dos pasos:
+        1. Un DETECTOR busca la cara en la foto (config.DETECTOR_CARAS).
+        2. Un CLASIFICADOR mira la cara y da un porcentaje a cada una de las
+           7 emociones (feliz, triste, enfadado, sorprendido, asustado,
+           asqueado y neutral). Gana la de mayor porcentaje.
 
-Para que el resultado sea más fiable, no nos fiamos de una sola imagen:
-se analizan varias y se hace la MEDIA de los porcentajes. Así un fallo
-puntual (un parpadeo, un reflejo en las gafas) no cambia el resultado.
+    Para que el resultado sea más fiable, no se usa una sola foto: se hace
+    la MEDIA de varias. Así un parpadeo o un reflejo no cambian el resultado.
 
-Prueba en vivo con la webcam (desde la carpeta raíz del proyecto):
+Qué contiene:
+    - ResultadoEmocion:              todos los datos de la emoción detectada.
+    - cargar_modelo():               carga DeepFace al arrancar.
+    - detectar_emocion():            analiza UNA foto.
+    - promediar():                   hace la media de varios resultados.
+    - detectar_emocion_promediada(): analiza VARIAS fotos y hace la media.
+    - SuavizadorEmociones:           media de los últimos resultados (para el vídeo).
+
+Quién lo usa:
+    orquestador.py y interfaz.py
+
+Prueba con la webcam (desde la carpeta raíz del proyecto):
     python -m espejo.detector_emociones
 """
 
@@ -39,45 +47,47 @@ from deepface import DeepFace
 from espejo import config
 from espejo.emociones import nivel_intensidad, traducir
 
-# DeepFace no está preparado para analizar dos imágenes a la vez desde
-# hilos distintos. Este "candado" hace que, si dos partes del programa
-# piden un análisis al mismo tiempo, una espere a que termine la otra.
-_bloqueo_deepface = threading.Lock()
+# DeepFace no puede analizar dos imágenes a la vez desde hilos distintos.
+# Este candado hace que, si dos partes del programa lo piden a la vez
+# (el vídeo en directo y el botón), una espere a que termine la otra.
+bloqueo_deepface = threading.Lock()
 
 
 @dataclass
 class ResultadoEmocion:
-    """Todo lo que sabemos de la emoción detectada en una cara."""
+    """Todos los datos de la emoción detectada en una cara."""
 
-    emocion: str             # etiqueta original de DeepFace, ej. "happy"
-    emocion_es: str          # traducida, ej. "feliz"
-    intensidad: float        # porcentaje de la emoción dominante (0-100)
-    nivel: str               # "un poco", "bastante" o "muy"
-    fiable: bool             # True si la intensidad supera el mínimo de config.py
-    puntuaciones: dict       # porcentaje de cada una de las 7 emociones
-    region: tuple            # posición de la cara: (x, y, ancho, alto)
+    emocion: str        # en inglés, como la da DeepFace. Ej.: "happy"
+    emocion_es: str     # en español. Ej.: "feliz"
+    intensidad: float   # porcentaje de esa emoción (0-100)
+    nivel: str          # "un poco", "bastante" o "muy"
+    fiable: bool        # True si la intensidad llega al mínimo de config.py
+    puntuaciones: dict  # porcentaje de cada una de las 7 emociones
+    region: tuple       # dónde está la cara: (x, y, ancho, alto)
 
 
 def cargar_modelo():
     """
-    Carga en memoria el detector de caras y el modelo de emociones.
+    Carga DeepFace en memoria analizando una imagen negra de prueba.
 
-    La primera vez, DeepFace los descarga de internet, lo que tarda un rato.
-    Llamando a esta función al arrancar, esa espera ocurre al principio
-    y no al hacer la primera foto.
+    La primera vez que se usa, DeepFace descarga y carga su modelo, y tarda.
+    Haciéndolo al arrancar, esa espera no ocurre en la primera foto real.
     """
-    imagen_vacia = np.zeros((100, 100, 3), dtype=np.uint8)
+    imagen_negra = np.zeros((100, 100, 3), dtype=np.uint8)
     DeepFace.analyze(
-        img_path=imagen_vacia,
+        img_path=imagen_negra,
         actions=["emotion"],
         detector_backend=config.DETECTOR_CARAS,
-        enforce_detection=False,
+        enforce_detection=False,  # en una imagen negra no hay cara: que no dé error
         silent=True,
     )
 
 
-def _crear_resultado(puntuaciones, region):
-    """Construye un ResultadoEmocion a partir de los porcentajes de cada emoción."""
+def crear_resultado(puntuaciones, region):
+    """
+    Construye un ResultadoEmocion a partir de los porcentajes de las 7 emociones.
+    La emoción elegida es la que tiene el porcentaje más alto.
+    """
     emocion = max(puntuaciones, key=puntuaciones.get)  # la de mayor porcentaje
     intensidad = puntuaciones[emocion]
 
@@ -92,131 +102,146 @@ def _crear_resultado(puntuaciones, region):
     )
 
 
+def area_de_la_cara(cara):
+    """Ancho x alto de una cara detectada por DeepFace (para elegir la más grande)."""
+    return cara["region"]["w"] * cara["region"]["h"]
+
+
 def detectar_emocion(fotograma):
     """
-    Analiza UNA imagen (formato BGR de OpenCV) y devuelve un ResultadoEmocion.
-    Si no hay ninguna cara en la imagen, devuelve None.
+    Analiza UNA foto (en formato BGR de OpenCV).
+    Devuelve un ResultadoEmocion, o None si no hay ninguna cara.
     """
     try:
-        with _bloqueo_deepface:
+        with bloqueo_deepface:
             caras = DeepFace.analyze(
                 img_path=fotograma,
-                actions=["emotion"],
+                actions=["emotion"],              # solo nos interesan las emociones
                 detector_backend=config.DETECTOR_CARAS,
-                enforce_detection=True,  # si no hay cara, DeepFace lanza un error
-                align=True,              # endereza la cara usando la posición de los ojos
-                silent=True,
+                enforce_detection=True,           # si no hay cara, da un error
+                align=True,                       # endereza la cara antes de analizarla
+                silent=True,                      # sin mensajes en la terminal
             )
     except ValueError:
-        # DeepFace lanza un ValueError cuando no encuentra ninguna cara.
+        # Es el error que da DeepFace cuando no encuentra ninguna cara.
         return None
 
-    # Descartamos detecciones dudosas (cosas que el detector cree que son caras).
-    caras = [c for c in caras if c.get("face_confidence", 0) >= config.UMBRAL_CONFIANZA_CARA]
-    if not caras:
+    # Se quitan las detecciones dudosas (cosas que no son caras de verdad).
+    caras_seguras = []
+    for cara in caras:
+        if cara.get("face_confidence", 0) >= config.UMBRAL_CONFIANZA_CARA:
+            caras_seguras.append(cara)
+    if not caras_seguras:
         return None
 
-    # Si hay varias personas, nos quedamos con la cara más grande (la más cercana).
-    cara = max(caras, key=lambda c: c["region"]["w"] * c["region"]["h"])
+    # Si hay varias personas, se elige la cara más grande (la más cercana).
+    cara = max(caras_seguras, key=area_de_la_cara)
 
-    puntuaciones = {nombre: float(valor) for nombre, valor in cara["emotion"].items()}
-    r = cara["region"]
-    return _crear_resultado(puntuaciones, (r["x"], r["y"], r["w"], r["h"]))
+    # Los porcentajes vienen en un formato de NumPy: se pasan a números normales.
+    puntuaciones = {}
+    for nombre, valor in cara["emotion"].items():
+        puntuaciones[nombre] = float(valor)
+
+    zona = cara["region"]
+    region = (zona["x"], zona["y"], zona["w"], zona["h"])
+    return crear_resultado(puntuaciones, region)
 
 
 def promediar(resultados):
     """
-    Combina varios resultados en uno solo haciendo la media de cada emoción.
-    Ignora los None (imágenes sin cara). Si no queda ninguno, devuelve None.
+    Junta varios resultados en uno haciendo la MEDIA de cada emoción.
+    Ignora los None (fotos sin cara). Si no queda ninguno, devuelve None.
     """
-    validos = [r for r in resultados if r is not None]
+    validos = [resultado for resultado in resultados if resultado is not None]
     if not validos:
         return None
 
-    puntuaciones = {
-        nombre: sum(r.puntuaciones[nombre] for r in validos) / len(validos)
-        for nombre in validos[0].puntuaciones
-    }
-    # Para la posición de la cara usamos la del resultado más reciente.
-    return _crear_resultado(puntuaciones, validos[-1].region)
+    medias = {}
+    for nombre in validos[0].puntuaciones:
+        suma = sum(resultado.puntuaciones[nombre] for resultado in validos)
+        medias[nombre] = suma / len(validos)
+
+    # La posición de la cara se toma del resultado más reciente.
+    return crear_resultado(medias, validos[-1].region)
 
 
-def detectar_emocion_promediada(fotogramas):
+def detectar_emocion_promediada(fotos):
     """
-    Analiza varias fotos seguidas de la misma persona y devuelve la media.
-    Es lo que usará la aplicación al pulsar "Capturar emoción".
+    Analiza varias fotos de la misma persona y devuelve la media.
+    Es lo que se usa al pulsar "Capturar emoción".
     """
-    return promediar([detectar_emocion(foto) for foto in fotogramas])
+    resultados = [detectar_emocion(foto) for foto in fotos]
+    return promediar(resultados)
 
 
 class SuavizadorEmociones:
     """
-    Para vídeo en directo: guarda los últimos resultados y devuelve su media,
-    para que la emoción mostrada no cambie bruscamente de una imagen a otra.
+    Para el vídeo en directo: guarda los últimos resultados y devuelve su
+    media, para que la emoción que se ve no salte de una imagen a otra.
     """
 
-    def __init__(self, tamano=config.FOTOS_PARA_PROMEDIAR, max_fallos=3):
-        self._historial = deque(maxlen=tamano)  # solo guarda los últimos N
-        self._fallos = 0
-        self._max_fallos = max_fallos
+    def __init__(self, cuantos=config.FOTOS_PARA_PROMEDIAR, fallos_permitidos=3):
+        self.ultimos = deque(maxlen=cuantos)  # una "cola" que solo guarda los últimos N
+        self.fallos_seguidos = 0
+        self.fallos_permitidos = fallos_permitidos
 
     def actualizar(self, resultado):
         """Añade un resultado nuevo y devuelve la media de los últimos."""
         if resultado is None:
-            # Un fallo suelto se ignora; si se repite, es que ya no hay cara.
-            self._fallos += 1
-            if self._fallos >= self._max_fallos:
-                self._historial.clear()
+            # Un fallo suelto (un parpadeo) se ignora. Si se repite, es que
+            # ya no hay nadie delante de la cámara: se borra todo.
+            self.fallos_seguidos += 1
+            if self.fallos_seguidos >= self.fallos_permitidos:
+                self.ultimos.clear()
                 return None
         else:
-            self._fallos = 0
-            self._historial.append(resultado)
+            self.fallos_seguidos = 0
+            self.ultimos.append(resultado)
 
-        return promediar(list(self._historial))
+        return promediar(list(self.ultimos))
 
 
-# ---------------------------------------------------------------------------
-# Prueba del módulo: webcam en directo con la cara recuadrada y su emoción.
-# Solo se ejecuta al lanzar este fichero directamente, no al importarlo.
-# ---------------------------------------------------------------------------
+# ===========================================================================
+# PRUEBA: webcam con la cara recuadrada y sus emociones. Q o ESC para salir.
+# (Solo se ejecuta al lanzar este fichero directamente, no al importarlo.)
+# ===========================================================================
 if __name__ == "__main__":
     import cv2
 
     from espejo.camara import Camara, CamaraError
     from espejo.visualizacion import dibujar_resultado
 
-    print("Cargando los modelos (la primera vez tarda porque los descarga)...")
+    TECLA_ESC = 27
+
+    print("Cargando DeepFace (la primera vez tarda porque descarga el modelo)...")
     cargar_modelo()
-    print("Listo. Pulsa 'q' o ESC en la ventana para salir.")
+    print("Listo. Pulsa Q o ESC en la ventana para salir.")
 
     suavizador = SuavizadorEmociones()
     estado = {"resultado": None, "analizando": False}
 
     def analizar_en_segundo_plano(imagen):
-        """Analiza una imagen en un hilo aparte para que el vídeo no se congele."""
+        """Analiza en otro hilo, para que el vídeo no se congele mientras tanto."""
         estado["resultado"] = suavizador.actualizar(detectar_emocion(imagen))
         estado["analizando"] = False
 
     try:
         with Camara() as camara:
             while True:
-                # Se voltea como un espejo antes de analizar, para que el
-                # recuadro coincida con la imagen que se ve en pantalla.
-                fotograma = cv2.flip(camara.leer_fotograma(), 1)
+                fotograma = cv2.flip(camara.leer_fotograma(), 1)  # efecto espejo
 
-                # El análisis tarda más que leer una imagen de la cámara, así que
-                # se hace en un hilo aparte: el vídeo sigue fluido y, cuando
-                # termina un análisis, empieza el siguiente con la imagen actual.
+                # Si no hay ningún análisis en marcha, se empieza otro con esta imagen.
                 if not estado["analizando"]:
                     estado["analizando"] = True
-                    threading.Thread(target=analizar_en_segundo_plano,
-                                     args=(fotograma.copy(),), daemon=True).start()
+                    hilo = threading.Thread(target=analizar_en_segundo_plano,
+                                            args=(fotograma.copy(),), daemon=True)
+                    hilo.start()
 
                 dibujar_resultado(fotograma, estado["resultado"])
-                cv2.imshow("Detector de emociones - Espejo Emocional", fotograma)
+                cv2.imshow("Detector de emociones", fotograma)
 
                 tecla = cv2.waitKey(1) & 0xFF
-                if tecla in (ord("q"), 27):  # 27 = tecla ESC
+                if tecla in (ord("q"), TECLA_ESC):
                     break
     except CamaraError as error:
         print(f"Error: {error}")

@@ -1,23 +1,35 @@
 """
-generador_imagen.py
--------------------
-Módulo que convierte un PROMPT en una IMAGEN nueva, usando la IA de imágenes
-FLUX.1 [schnell], de Black Forest Labs: un modelo muy grande y avanzado
-(12.000 millones de parámetros) que entiende prompts largos y crea escenas
-complejas y detalladas, a 1024 x 1024 píxeles.
+generador_imagen.py - IA 3: DEL PROMPT A LA IMAGEN
+==================================================
 
-FLUX es demasiado grande para un ordenador sin tarjeta gráfica potente, así
-que no se ejecuta en local: se usa por internet a través de Cloudflare
-Workers AI, que tiene un uso gratuito diario. Solo se envía el PROMPT
-(texto); las fotos de la cámara nunca salen del ordenador.
+Qué hace:
+    Convierte el PROMPT (texto) en una IMAGEN nueva de 1024 x 1024 píxeles.
 
-Cómo funciona un modelo de difusión como FLUX, en resumen: empieza con una
-imagen de puro ruido (como la "nieve" de una tele antigua) y, guiado por el
-prompt, va quitando ese ruido hasta que aparece una imagen que encaja con el
-texto. Como el ruido del principio es aleatorio, cada imagen es única.
+Qué IA usa:
+    FLUX.1 [schnell], de Black Forest Labs: un modelo de DIFUSIÓN muy grande
+    (12.000 millones de parámetros). Es demasiado grande para un ordenador
+    sin tarjeta gráfica potente, así que se usa por internet a través de
+    Cloudflare Workers AI, que tiene un uso gratuito diario.
 
-Las claves de Cloudflare NO se escriben en el código: se leen del fichero
-.env, que está en el .gitignore y no se sube a GitHub.
+    Cómo funciona un modelo de difusión: empieza con una imagen de puro ruido
+    (como la "nieve" de una tele antigua) y, guiado por el prompt, va quitando
+    ruido paso a paso hasta que aparece una imagen que encaja con el texto.
+    Como el ruido inicial es aleatorio, cada imagen es única.
+
+Privacidad y seguridad:
+    - Solo se envía el PROMPT (texto). Las fotos de la cámara nunca salen del ordenador.
+    - Las claves de Cloudflare NO están en el código: se leen del fichero .env,
+      que está en el .gitignore y no se sube a GitHub.
+
+Qué contiene:
+    - ErrorImagen:            error propio con el motivo del fallo.
+    - ImagenGenerada:         la imagen y datos de cómo se creó.
+    - claves_configuradas():  comprueba que el .env tiene las claves.
+    - generar_imagen():       la función principal.
+    - pedir_a_flux(), guardar_imagen()
+
+Quién lo usa:
+    orquestador.py (y interfaz.py, para avisar si faltan las claves)
 
 Prueba sin cámara (desde la carpeta raíz del proyecto):
     python -m espejo.generador_imagen
@@ -36,9 +48,10 @@ from PIL import Image
 
 from espejo import config
 
-# Lee las claves del fichero .env y las deja como variables de entorno.
+# Lee el fichero .env y guarda sus claves como variables de entorno.
 load_dotenv()
 
+# Dirección de la API de Cloudflare. {cuenta} y {modelo} se rellenan después.
 URL_CLOUDFLARE = "https://api.cloudflare.com/client/v4/accounts/{cuenta}/ai/run/{modelo}"
 
 
@@ -48,75 +61,87 @@ class ErrorImagen(Exception):
 
 @dataclass
 class ImagenGenerada:
-    """La imagen creada por la IA y datos sobre cómo se creó."""
+    """La imagen creada por la IA y datos de cómo se creó."""
 
-    imagen: object      # imagen de la librería Pillow (PIL.Image), en RGB
-    prompt: str         # el texto con el que se generó
-    segundos: float     # cuánto ha tardado la generación
-    ruta: str = ""      # dónde se ha guardado ("" si no se guarda)
+    imagen: Image.Image  # la imagen (de la librería Pillow), en RGB
+    prompt: str          # el texto con el que se ha generado
+    segundos: float      # cuánto ha tardado
+    ruta: str = ""       # dónde se ha guardado ("" si no se guarda)
 
 
 def claves_configuradas():
     """True si el fichero .env tiene las dos claves de Cloudflare."""
-    return bool(os.getenv("CLOUDFLARE_ACCOUNT_ID") and os.getenv("CLOUDFLARE_API_TOKEN"))
+    cuenta = os.getenv("CLOUDFLARE_ACCOUNT_ID")
+    token = os.getenv("CLOUDFLARE_API_TOKEN")
+    return bool(cuenta and token)
 
 
 def generar_imagen(prompt, nombre="imagen"):
     """
-    Genera una imagen nueva a partir del prompt y devuelve un ImagenGenerada.
-    'nombre' se usa en el nombre del fichero si la imagen se guarda.
-    Si no se puede generar, lanza un ErrorImagen con el motivo.
+    Crea una imagen a partir del prompt y devuelve un ImagenGenerada.
+    'nombre' se usa en el nombre del fichero guardado (por ejemplo, "happy").
+    Si algo falla, lanza un ErrorImagen con el motivo.
     """
-    inicio = time.perf_counter()
-    imagen = _pedir_a_flux(prompt)
+    inicio = time.perf_counter()  # cronómetro
+    imagen = pedir_a_flux(prompt)
     segundos = time.perf_counter() - inicio
 
-    ruta = guardar_imagen(imagen, nombre) if config.GUARDAR_IMAGENES else ""
+    ruta = ""
+    if config.GUARDAR_IMAGENES:
+        ruta = guardar_imagen(imagen, nombre)
+
     return ImagenGenerada(imagen=imagen, prompt=prompt, segundos=segundos, ruta=ruta)
 
 
-def _pedir_a_flux(prompt):
-    """Envía el prompt a FLUX (en Cloudflare) y devuelve la imagen recibida."""
+def pedir_a_flux(prompt):
+    """Envía el prompt a FLUX (en Cloudflare) y devuelve la imagen que recibe."""
     if not claves_configuradas():
         raise ErrorImagen("Faltan las claves de Cloudflare en el fichero .env.")
 
+    # 1. Preparar la petición.
     url = URL_CLOUDFLARE.format(cuenta=os.getenv("CLOUDFLARE_ACCOUNT_ID"),
                                 modelo=config.MODELO_FLUX)
-    cabeceras = {"Authorization": f"Bearer {os.getenv('CLOUDFLARE_API_TOKEN')}"}
-    datos_envio = {"prompt": prompt, "steps": config.PASOS_FLUX}
+    cabeceras = {"Authorization": f"Bearer {os.getenv('CLOUDFLARE_API_TOKEN')}"}  # la "llave"
+    datos = {"prompt": prompt, "steps": config.PASOS_FLUX}
 
+    # 2. Enviarla por internet (POST) y esperar la respuesta.
     try:
-        respuesta = requests.post(url, headers=cabeceras, json=datos_envio,
+        respuesta = requests.post(url, headers=cabeceras, json=datos,
                                   timeout=config.TIEMPO_MAXIMO_FLUX)
     except requests.RequestException as error:
+        # Sin internet, tiempo agotado...
         raise ErrorImagen(f"No se pudo conectar con Cloudflare: {error}") from error
 
+    # 3. Comprobar que ha ido bien (200 = correcto; 401 = clave mala; 429 = límite diario...).
     if respuesta.status_code != 200:
         raise ErrorImagen(f"Cloudflare ha respondido con el error {respuesta.status_code}: "
                           f"{respuesta.text[:200]}")
 
-    # La imagen llega como texto en Base64 (una forma de enviar bytes como texto).
+    # 4. La imagen llega como texto en Base64 (una forma de enviar bytes como texto).
     imagen_base64 = respuesta.json().get("result", {}).get("image")
     if not imagen_base64:
         raise ErrorImagen("Cloudflare no ha devuelto ninguna imagen.")
 
-    return Image.open(io.BytesIO(base64.b64decode(imagen_base64))).convert("RGB")
+    # 5. Base64 -> bytes -> imagen de Pillow.
+    bytes_imagen = base64.b64decode(imagen_base64)
+    return Image.open(io.BytesIO(bytes_imagen)).convert("RGB")
 
 
 def guardar_imagen(imagen, nombre):
-    """Guarda la imagen en la carpeta de salidas, con la fecha y la hora en el nombre."""
+    """Guarda la imagen en la carpeta 'salidas' con la fecha y la hora en el nombre."""
     carpeta = Path(config.CARPETA_SALIDAS)
-    carpeta.mkdir(exist_ok=True)
+    carpeta.mkdir(exist_ok=True)  # la crea si no existe
 
-    ruta = carpeta / f"{time.strftime('%Y%m%d_%H%M%S')}_{nombre}.png"
+    fecha_hora = time.strftime("%Y%m%d_%H%M%S")  # ej.: 20261212_173005
+    ruta = carpeta / f"{fecha_hora}_{nombre}.png"
     imagen.save(ruta)
     return str(ruta)
 
 
-# ---------------------------------------------------------------------------
-# Prueba del módulo: genera una imagen a partir de un prompt de ejemplo.
-# Solo se ejecuta al lanzar este fichero directamente, no al importarlo.
-# ---------------------------------------------------------------------------
+# ===========================================================================
+# PRUEBA: genera una imagen con un prompt de ejemplo, sin usar la cámara.
+# (Solo se ejecuta al lanzar este fichero directamente, no al importarlo.)
+# ===========================================================================
 if __name__ == "__main__":
     PROMPT_DE_PRUEBA = (
         "joyful, cheerful, bright, a golden retriever leaping through a storm of "
@@ -133,8 +158,8 @@ if __name__ == "__main__":
     except ErrorImagen as error:
         print(f"Error: {error}")
     else:
-        print(f"Imagen generada en {resultado.segundos:.1f} s "
-              f"({resultado.imagen.size[0]} x {resultado.imagen.size[1]} píxeles).")
+        ancho, alto = resultado.imagen.size
+        print(f"Imagen generada en {resultado.segundos:.1f} s ({ancho} x {alto} píxeles).")
         if resultado.ruta:
             print(f"Guardada en: {resultado.ruta}")
         resultado.imagen.show()  # la abre con el visor de imágenes del sistema
